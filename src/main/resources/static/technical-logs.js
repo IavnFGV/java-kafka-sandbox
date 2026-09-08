@@ -6,6 +6,16 @@ const levelFilter = document.getElementById("level-filter");
 const autoScroll = document.getElementById("auto-scroll");
 const events = [];
 let afterOffset = -1;
+const timestampFormatter = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  fractionalSecondDigits: 3,
+  hour12: false
+});
 
 document.getElementById("log-subtitle").textContent =
   `Scenario: ${scenarioId}${runId ? ` · run: ${runId}` : ""}. Kafka is the source of truth; offset is the replay cursor.`;
@@ -65,7 +75,7 @@ function escapeHtml(value) {
 
 function formatTimestamp(value) {
   const normalized = typeof value === "number" && value < 1_000_000_000_000 ? value * 1000 : value;
-  return new Date(normalized).toLocaleString();
+  return timestampFormatter.format(new Date(normalized));
 }
 
 poll();

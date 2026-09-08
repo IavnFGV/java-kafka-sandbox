@@ -58,13 +58,14 @@
     background: #101820;
     color: #d9e5ee;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.75rem;
 }
 
 .technical-log-row {
     display: grid;
-    grid-template-columns: 190px 70px minmax(180px, 280px) 1fr;
-    gap: 12px;
-    padding: 12px 14px;
+    grid-template-columns: 180px 56px minmax(160px, 220px) 1fr;
+    gap: 8px;
+    padding: 9px 11px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -81,6 +82,7 @@
     color: #fde68a;
     background: rgba(245, 158, 11, 0.12);
     font-family: system-ui, sans-serif;
+    font-size: 0.78rem;
 }
 
 .technical-log-empty {
