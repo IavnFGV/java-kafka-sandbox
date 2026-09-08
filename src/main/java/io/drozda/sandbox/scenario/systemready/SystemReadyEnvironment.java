@@ -18,7 +18,6 @@ import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioStatus;
 @Component
 public class SystemReadyEnvironment implements ScenarioEnvironment {
 
-    private static final int MAX_CONNECTION_FAILURES = 10;
     private final RestClient.Builder restClientBuilder;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
@@ -158,7 +157,7 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
             }
             if (availability == BrokerAvailability.UNAVAILABLE
                     && applicationContext.getBean(SystemReadyKafkaLogCapture.class)
-                    .connectionFailureCount() >= MAX_CONNECTION_FAILURES) {
+                    .connectionFailureCount() >= SystemReadyKafkaLogCapture.CONNECTION_ATTEMPT_LIMIT) {
                 return;
             }
             try {
@@ -172,7 +171,7 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
 
     private void closeContextAfterAttemptLimit() {
         applicationContext.getBean(SystemReadyKafkaLogCapture.class)
-                .recordAttemptLimitReached(MAX_CONNECTION_FAILURES);
+                .recordAttemptLimitReached(SystemReadyKafkaLogCapture.CONNECTION_ATTEMPT_LIMIT);
         applicationContext.close();
         applicationContext = null;
         baseUrl = null;
