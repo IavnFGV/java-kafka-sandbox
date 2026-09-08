@@ -8,6 +8,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 
 import io.drozda.sandbox.mediator.ScenarioEnvironmentStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
@@ -18,6 +19,7 @@ import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioStatus;
 @Component
 public class SystemReadyEnvironment implements ScenarioEnvironment {
 
+    private static final int UNAVAILABLE_OBSERVATION_SECONDS = 5;
     private final RestClient.Builder restClientBuilder;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
@@ -133,24 +135,28 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
         startContext(autoStartup, availability, runId);
         awaitObservableOutcome(autoStartup, availability);
 
-        return client().post()
+        SystemReadyScenarioStatus status = client().post()
                 .uri("/internal/system-ready/commands/{commandId}", SystemReadyScenarioStarter.BASELINE_READINESS)
                 .body(new SystemReadyScenarioCommandRequest(invocationName))
                 .retrieve()
                 .body(SystemReadyScenarioStatus.class);
+        if (autoStartup && availability == BrokerAvailability.UNAVAILABLE) {
+            stopListenerAfterObservation();
+        }
+        return status;
     }
 
     private void awaitObservableOutcome(boolean autoStartup, BrokerAvailability availability) {
         if (!autoStartup) {
             return;
         }
-        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        int timeoutSeconds = availability == BrokerAvailability.AVAILABLE
+                ? 10
+                : UNAVAILABLE_OBSERVATION_SECONDS;
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(timeoutSeconds);
         while (System.nanoTime() < deadline) {
             SystemReadyScenarioStatus status = fetchStatus();
-            boolean observable = availability == BrokerAvailability.AVAILABLE
-                    ? status.brokerConnected()
-                    : !status.kafkaLogs().isEmpty();
-            if (observable) {
+            if (availability == BrokerAvailability.AVAILABLE && status.brokerConnected()) {
                 return;
             }
             try {
@@ -159,6 +165,16 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+    }
+
+    private void stopListenerAfterObservation() {
+        applicationContext.getBean(SystemReadyKafkaLogCapture.class)
+                .recordObservationTimeout(UNAVAILABLE_OBSERVATION_SECONDS);
+        var container = applicationContext.getBean(KafkaListenerEndpointRegistry.class)
+                .getListenerContainer("system-ready-listener");
+        if (container != null && container.isRunning()) {
+            container.stop();
         }
     }
 

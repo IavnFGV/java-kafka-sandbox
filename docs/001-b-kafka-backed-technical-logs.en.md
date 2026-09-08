@@ -22,7 +22,10 @@ offset is the replay cursor, so refreshing the page can reproduce earlier record
 The run ID separates the current execution from previous experiments, while the level
 filter keeps the view focused.
 
+For an unavailable broker, the observation window is limited to five seconds. The
+platform then publishes an explicit timeout event and stops the listener container;
+otherwise a Kafka consumer would keep reconnecting and producing retry logs forever.
+
 The practical takeaway is that Kafka is both the subject of the experiment and its
 observability mechanism. The same append-only log model explains Kafka and the
 learning platform itself.
-

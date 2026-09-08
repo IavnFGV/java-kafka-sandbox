@@ -84,6 +84,24 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
         return List.copyOf(events);
     }
 
+    public synchronized void recordObservationTimeout(int timeoutSeconds) {
+        String message = "Connection observation timed out after " + timeoutSeconds
+                + " seconds; stopping the scenario listener to end retries.";
+        events.add("INFO " + message);
+        publishQueue.offer(new TechnicalLogEvent(
+                Instant.now().toString(),
+                "system-ready",
+                runId,
+                "PLATFORM",
+                "INFO",
+                SystemReadyKafkaLogCapture.class.getName(),
+                Thread.currentThread().getName(),
+                CLIENT_ID,
+                message,
+                "Kafka consumers normally retry indefinitely; the learning scenario stops after a bounded observation window."
+        ));
+    }
+
     private TechnicalLogEvent toTechnicalEvent(ILoggingEvent event, String message) {
         return new TechnicalLogEvent(
                 Instant.ofEpochMilli(event.getTimeStamp()).toString(),
