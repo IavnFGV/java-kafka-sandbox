@@ -1,0 +1,71 @@
+const scenarioId = new URLSearchParams(window.location.search).get("scenarioId") || "system-ready";
+const runId = new URLSearchParams(window.location.search).get("runId");
+const stream = document.getElementById("technical-log-stream");
+const connectionState = document.getElementById("connection-state");
+const levelFilter = document.getElementById("level-filter");
+const autoScroll = document.getElementById("auto-scroll");
+const events = [];
+let afterOffset = -1;
+
+document.getElementById("log-subtitle").textContent =
+  `Scenario: ${scenarioId}${runId ? ` · run: ${runId}` : ""}. Kafka is the source of truth; offset is the replay cursor.`;
+document.getElementById("clear-view").addEventListener("click", () => {
+  events.length = 0;
+  render();
+});
+levelFilter.addEventListener("change", render);
+
+function poll() {
+  const query = new URLSearchParams({ after: afterOffset, scenarioId });
+  if (runId) query.set("runId", runId);
+  fetch(`/api/technical-logs?${query}`)
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    })
+    .then((batch) => {
+      afterOffset = batch.nextOffset;
+      events.push(...batch.events);
+      connectionState.textContent = `Kafka connected · offset ${afterOffset}`;
+      render();
+      window.setTimeout(poll, 350);
+    })
+    .catch(() => {
+      connectionState.textContent = "Kafka unavailable · retrying";
+      window.setTimeout(poll, 1500);
+    });
+}
+
+function render() {
+  const selectedLevel = levelFilter.value;
+  const visible = events.filter((event) => selectedLevel === "ALL" || event.level === selectedLevel);
+  if (visible.length === 0) {
+    stream.innerHTML = '<p class="technical-log-empty">Waiting for matching Kafka events…</p>';
+    return;
+  }
+  stream.innerHTML = visible.map((event) => `
+    <article class="technical-log-row ${escapeHtml(event.level.toLowerCase())}">
+      <time>${escapeHtml(formatTimestamp(event.timestamp))}</time>
+      <span class="technical-log-level">${escapeHtml(event.level)}</span>
+      <span class="technical-log-source">${escapeHtml(event.source)} · ${escapeHtml(event.clientId)}</span>
+      <span class="technical-log-message">${escapeHtml(event.message)}</span>
+      ${event.explanation ? `<strong class="technical-log-explanation">What it means: ${escapeHtml(event.explanation)}</strong>` : ""}
+    </article>`).join("");
+  if (autoScroll.checked) stream.scrollTop = stream.scrollHeight;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function formatTimestamp(value) {
+  const normalized = typeof value === "number" && value < 1_000_000_000_000 ? value * 1000 : value;
+  return new Date(normalized).toLocaleString();
+}
+
+poll();

@@ -2,10 +2,12 @@
 
 [Русский](001-system-ready.ru.md)
 
+[How technical logs are stored and replayed through Kafka](001-b-kafka-backed-technical-logs.en.md)
+
 ## Before / after
 
-- Before: `11d56e5` — the broker was highlighted as available merely because `KafkaTemplate` had been created.
-- After: `8dc0d2b` — the scenario checks only Spring wiring, while the broker remains an external, unverified dependency.
+- Before: creating a `KafkaTemplate` was incorrectly treated as proof that the broker was available.
+- After: input parameters independently control listener-container startup and broker availability.
 
 Before sending the first message, it helps to check the application's basic structure.
 Inside the separate scenario Spring context are two components: [`TradeEventPublisher`](../src/main/java/io/drozda/sandbox/scenario/systemready/producer/TradeEventPublisher.java#L18) and
@@ -16,13 +18,29 @@ The Kafka broker lives outside the application. It stores records in partitions
 and serves them to consumer groups. It is essential to distinguish two checks:
 creating Kafka components in Spring and actually connecting to the broker.
 
-In `001 System Ready`, the mediator starts a separate Spring Boot context.
+Before running `001 System Ready`, select the listener's `autoStartup` value and
+whether the Kafka broker should be available. The available option uses the project's
+normal broker address; the unavailable option uses a deliberately closed local port.
+Each combination recreates the separate Spring Boot context because Kafka applies
+both settings while creating its clients.
+
+The mediator starts that separate Spring Boot context.
 A dedicated [`SystemReadyProbe`](../src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java#L25) receives the publisher, listener, and
 `KafkaTemplate` through dependency injection. If the context starts successfully
 and all dependencies are present, the visualizer highlights the application's
 internal components one by one.
 
-The Kafka broker deliberately does not turn green. Having a `KafkaTemplate`
+With `autoStartup=false`, the listener bean and its container exist, but the container
+does not start, so broker availability has no visible effect. With `autoStartup=true`,
+the consumer starts connecting. It receives a partition assignment from an available
+broker, while an unavailable broker produces connection attempts and retry logs.
+
+A dedicated Logback appender captures messages only for this scenario's Kafka
+`client.id` and adds them to the runtime log. Container and assignment state come
+from `KafkaListenerEndpointRegistry`; log text explains the state but is not its
+source of truth.
+
+Having a `KafkaTemplate`
 means only that a producer client is configured in Spring. It does not prove
 that the broker is reachable, the topic exists, a message has received an
 acknowledgement, or the listener has received a partition assignment.
@@ -51,9 +69,9 @@ them, enabled by the environment with `scenario.system-ready.enabled=true`.
 The environment also sets topic/group names and JSON model settings instead of
 placing scenario-specific values in the shared YAML.
 
-The listener has `autoStartup=false`: its bean and container exist, but Kafka
-consumption does not start. Scenario 001 therefore works without a reachable broker.
-Scenario 002 verifies actual send/receive behavior. The obsolete
+The listener reads `autoStartup` from the run parameters, so one scenario demonstrates
+all four combinations of container startup and broker availability. Scenario 002
+still verifies actual send/receive behavior. The obsolete
 `PublisherInjectionTest` was removed; `AllComponentsTest` checks isolation,
 readiness, Stop, and restart.
 

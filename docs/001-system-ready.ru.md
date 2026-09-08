@@ -2,10 +2,12 @@
 
 [English](001-system-ready.en.md)
 
+[Как технические логи сохраняются и воспроизводятся через Kafka](001-b-kafka-backed-technical-logs.ru.md)
+
 ## Было / стало
 
-- Было: `11d56e5` — broker подсвечивался как доступный по факту создания `KafkaTemplate`.
-- Стало: `8dc0d2b` — сценарий честно проверяет только Spring wiring, а broker остаётся внешней непроверенной зависимостью.
+- Было: создание `KafkaTemplate` ошибочно воспринималось как доступность broker.
+- Стало: входные параметры позволяют независимо проверить запуск listener container и доступность broker.
 
 Перед отправкой первого сообщения полезно проверить базовую конструкцию приложения.
 Внутри отдельного Spring context сценария находятся два компонента: [`TradeEventPublisher`](../src/main/java/io/drozda/sandbox/scenario/systemready/producer/TradeEventPublisher.java#L18) и
@@ -16,12 +18,28 @@
 consumer-группам. Важно не смешивать две разные проверки: создание Kafka-компонентов
 в Spring и реальное подключение к broker.
 
-В сценарии `001 System Ready` медиатор запускает отдельный Spring Boot context.
+Перед запуском `001 System Ready` можно независимо выбрать `autoStartup` listener-а
+и доступность Kafka broker. Для доступного broker используется обычный адрес проекта,
+для недоступного — заведомо закрытый локальный порт. Каждая комбинация пересоздаёт
+отдельный Spring Boot context, потому что эти параметры применяются при создании
+Kafka-клиента.
+
+Медиатор запускает отдельный Spring Boot context.
 Специальный probe получает через dependency injection publisher, listener и
 `KafkaTemplate`. Если context успешно создан и все зависимости присутствуют,
 визуализатор последовательно подсвечивает внутренние компоненты приложения.
 
-При этом Kafka broker намеренно не становится зелёным. Наличие `KafkaTemplate`
+При `autoStartup=false` listener bean и его container существуют, но container не
+запускается: доступность Kafka никак не проявляется. При `autoStartup=true` consumer
+начинает подключаться. С доступным broker он получает partition assignment, а с
+недоступным продолжает попытки и пишет ошибки соединения.
+
+Специальный Logback appender перехватывает только сообщения Kafka-клиента с `client.id`
+этого сценария и добавляет их в runtime log. Фактические состояния container и
+assignment берутся из `KafkaListenerEndpointRegistry`; текст лога служит объяснением,
+а не источником истины.
+
+Наличие `KafkaTemplate`
 означает только, что producer client сконфигурирован в Spring. Оно не доказывает,
 что broker доступен, topic существует, сообщение получило acknowledgement или
 listener получил partition assignment.
@@ -49,9 +67,9 @@ Publisher, listener и модель `TradeEvent` находятся в `scenario
 environment включает аргументом `scenario.system-ready.enabled=true`.
 Topic/group и настройки JSON-модели также задаёт environment, а не общий YAML.
 
-Listener имеет `autoStartup=false`: существует его бин и listener container, но
-чтение Kafka не стартует. Поэтому 001 работает без доступного broker. Реальную
-отправку и получение проверяет 002. Устаревший `PublisherInjectionTest` удалён;
+Listener получает `autoStartup` из параметра запуска. Поэтому один сценарий показывает
+все четыре комбинации запуска container и доступности broker. Реальную отправку и
+получение по-прежнему проверяет 002. Устаревший `PublisherInjectionTest` удалён;
 `AllComponentsTest` проверяет изоляцию, готовность, Stop и повторный запуск.
 
 `@VisualAction` и его аспект удалены: это был эксперимент с логированием вызовов,
