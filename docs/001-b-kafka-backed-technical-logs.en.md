@@ -20,6 +20,14 @@ explanation. A dedicated worker drains a bounded queue, so logging never blocks 
 Kafka listener. The technical producer has its own client ID and the appender accepts
 only scenario-consumer messages, preventing a recursive log-send-log loop.
 
+Not every important fact naturally appears in the Kafka client log. When
+`SystemReadyProbe` is created, it explicitly publishes three structured markers:
+Spring created and injected `TradeEventPublisher`, `TradeEventListener`, and
+`KafkaTemplate`. These markers prove local wiring only. The publisher sends no record
+in scenario 001; the first `KafkaTemplate.send()` and broker acknowledgement belong to
+scenario 002. A publisher has no listener-like `autoStartup` setting: it is an ordinary
+invoked bean, while the Kafka producer is created lazily on the first send.
+
 The page reads the partition by offset. Kafka is the only source of history and the
 offset is the replay cursor, so refreshing the page can reproduce earlier records.
 The run ID separates the current execution from previous experiments, while the level

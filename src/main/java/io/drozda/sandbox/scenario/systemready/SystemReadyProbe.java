@@ -29,6 +29,9 @@ public class SystemReadyProbe {
         this.kafkaTemplate = kafkaTemplate;
         this.listenerRegistry = listenerRegistry;
         this.logCapture = logCapture;
+        logCapture.recordInjectedBean("TradeEventPublisher", "SystemReadyProbe");
+        logCapture.recordInjectedBean("TradeEventListener", "SystemReadyProbe");
+        logCapture.recordInjectedBean("KafkaTemplate", "SystemReadyProbe");
     }
 
     public boolean publisherReady() {

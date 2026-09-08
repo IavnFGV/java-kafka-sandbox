@@ -62,7 +62,14 @@ class AllComponentsTest {
                         "--spring.kafka.bootstrap-servers=localhost:1")) {
             assertNotNull(scenario.getBean(TradeEventPublisher.class));
             assertNotNull(scenario.getBean(TradeEventListener.class));
-            assertNotNull(scenario.getBean(SystemReadyProbe.class));
+            var probe = scenario.getBean(SystemReadyProbe.class);
+            assertNotNull(probe);
+            assertTrue(probe.kafkaLogs().stream()
+                    .anyMatch(line -> line.contains("Spring created TradeEventPublisher")));
+            assertTrue(probe.kafkaLogs().stream()
+                    .anyMatch(line -> line.contains("Spring created TradeEventListener")));
+            assertTrue(probe.kafkaLogs().stream()
+                    .anyMatch(line -> line.contains("Spring created KafkaTemplate")));
             var containers = scenario.getBean(KafkaListenerEndpointRegistry.class).getListenerContainers();
             assertEquals(1, containers.size());
             assertTrue(containers.stream().noneMatch(container -> container.isRunning()));
