@@ -91,6 +91,25 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
         return connectionFailures.get();
     }
 
+    public synchronized void recordInjectedBean(String beanType, String injectedInto) {
+        String message = "Spring created " + beanType + " and injected it into " + injectedInto + ".";
+        if (events.size() < MAX_EVENTS) {
+            events.add("INFO " + message);
+        }
+        publishQueue.offer(new TechnicalLogEvent(
+                Instant.now().toString(),
+                "system-ready",
+                runId,
+                "SPRING_CONTEXT",
+                "INFO",
+                SystemReadyProbe.class.getName(),
+                Thread.currentThread().getName(),
+                "system-ready-probe",
+                message,
+                "This proves local Spring bean creation and dependency injection only; Kafka has not received a record."
+        ));
+    }
+
     public synchronized void recordAttemptLimitReached(int attemptLimit) {
         String message = "Connection attempt limit reached after " + attemptLimit
                 + " failures; closing the disposable scenario context.";

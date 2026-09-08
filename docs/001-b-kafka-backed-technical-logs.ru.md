@@ -21,6 +21,14 @@ scenario, run ID, level, logger, thread, client ID, сообщение и кор
 appender принимает только сообщения scenario consumer — это предотвращает рекурсию
 «лог producer → новая отправка → новый лог».
 
+Не все важные факты обязаны появляться в Kafka client log. При создании
+`SystemReadyProbe` он явно публикует три структурированных маркера: Spring создал и
+внедрил `TradeEventPublisher`, `TradeEventListener` и `KafkaTemplate`. Эти маркеры
+подтверждают только локальный wiring. В сценарии 001 publisher ничего не отправляет:
+первый `KafkaTemplate.send()` и broker acknowledgement демонстрирует сценарий 002.
+У publisher нет аналога listener-настройки `autoStartup`: это обычный вызываемый бин,
+а Kafka producer создаётся лениво при первой отправке.
+
 Страница читает partition по offset. Offset служит курсором, а Kafka — единственным
 источником истории. Поэтому страницу можно перезагрузить и снова воспроизвести записи.
 Run ID отделяет текущий запуск от предыдущих экспериментов, а фильтр level помогает
