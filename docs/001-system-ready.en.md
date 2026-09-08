@@ -34,6 +34,9 @@ With `autoStartup=false`, the listener bean and its container exist, but the con
 does not start, so broker availability has no visible effect. With `autoStartup=true`,
 the consumer starts connecting. It receives a partition assignment from an available
 broker, while an unavailable broker produces connection attempts and retry logs.
+To avoid leaving a consumer retrying forever, the learning scenario observes those
+attempts for five seconds, records a timeout in the technical log, and stops the
+listener container. This is a scenario boundary, not default Kafka consumer behavior.
 
 A dedicated Logback appender captures messages only for this scenario's Kafka
 `client.id` and adds them to the runtime log. Container and assignment state come
