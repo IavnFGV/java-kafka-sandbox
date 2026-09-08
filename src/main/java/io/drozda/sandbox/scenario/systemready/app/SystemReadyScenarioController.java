@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Value;
 
 import io.drozda.sandbox.scenario.systemready.SystemReadyProbe;
 import io.drozda.sandbox.scenario.systemready.SystemReadyScenarioStarter;
@@ -17,9 +18,17 @@ import io.drozda.sandbox.scenario.systemready.SystemReadyScenarioStarter;
 public class SystemReadyScenarioController {
 
     private final SystemReadyProbe systemReadyProbe;
+    private final boolean listenerAutoStartup;
+    private final String brokerAvailability;
 
-    public SystemReadyScenarioController(SystemReadyProbe systemReadyProbe) {
+    public SystemReadyScenarioController(
+            SystemReadyProbe systemReadyProbe,
+            @Value("${scenario.system-ready.listener-auto-startup:false}") boolean listenerAutoStartup,
+            @Value("${scenario.system-ready.broker-availability:AVAILABLE}") String brokerAvailability
+    ) {
         this.systemReadyProbe = systemReadyProbe;
+        this.listenerAutoStartup = listenerAutoStartup;
+        this.brokerAvailability = brokerAvailability;
     }
 
     @GetMapping("/status")
@@ -53,7 +62,12 @@ public class SystemReadyScenarioController {
                 invocationName,
                 systemReadyProbe.publisherReady(),
                 systemReadyProbe.listenerReady(),
-                systemReadyProbe.kafkaTemplateReady()
+                systemReadyProbe.kafkaTemplateReady(),
+                listenerAutoStartup,
+                systemReadyProbe.listenerRunning(),
+                systemReadyProbe.brokerConnected(),
+                brokerAvailability,
+                systemReadyProbe.kafkaLogs()
         );
     }
 }

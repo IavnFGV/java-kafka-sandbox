@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Import;
 import io.drozda.sandbox.scenario.systemready.consumer.TradeEventListener;
 import io.drozda.sandbox.scenario.systemready.producer.TradeEventPublisher;
 import io.drozda.sandbox.scenario.systemready.SystemReadyProbe;
+import io.drozda.sandbox.scenario.systemready.SystemReadyKafkaLogCapture;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "scenario.system-ready.enabled", havingValue = "true")
@@ -16,6 +17,7 @@ import io.drozda.sandbox.scenario.systemready.SystemReadyProbe;
         TradeEventPublisher.class,
         TradeEventListener.class,
         SystemReadyProbe.class,
+        SystemReadyKafkaLogCapture.class,
         SystemReadyScenarioController.class
 })
 public class SystemReadyScenarioApplication {

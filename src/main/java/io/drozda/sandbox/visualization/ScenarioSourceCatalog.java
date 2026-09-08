@@ -695,27 +695,27 @@ final class ScenarioSourceCatalog {
             case "system-ready" -> switch (nodeId) {
                 case "spring-app" -> List.of(
                         new ScenarioSourceReference("SystemReadyScenarioApplication",
-                                "src/main/java/io/drozda/sandbox/scenario/systemready/app/SystemReadyScenarioApplication.java", 12,
+                                "src/main/java/io/drozda/sandbox/scenario/systemready/app/SystemReadyScenarioApplication.java", 13,
                                 "Import the baseline components into the readiness application."),
                         new ScenarioSourceReference("SystemReadyProbe",
-                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 25,
-                                "Check injected beans; this does not check broker health.")
+                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 34,
+                                "Check injected beans and listener-container state.")
                 );
                 case "publisher" -> List.of(
                         new ScenarioSourceReference("TradeEventPublisher",
                                 "src/main/java/io/drozda/sandbox/scenario/systemready/producer/TradeEventPublisher.java", 18,
                                 "Baseline Kafka publisher."),
                         new ScenarioSourceReference("SystemReadyProbe",
-                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 25,
+                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 34,
                                 "Check publisher bean presence.")
                 );
                 case "listener" -> List.of(
                         new ScenarioSourceReference("TradeEventListener",
                                 "src/main/java/io/drozda/sandbox/scenario/systemready/consumer/TradeEventListener.java", 13,
-                                "Baseline Kafka subscription."),
+                                "Kafka subscription with configurable autoStartup."),
                         new ScenarioSourceReference("SystemReadyProbe",
-                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 29,
-                                "Check listener bean presence.")
+                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 46,
+                                "Check listener-container running state.")
                 );
                 case "kafka" -> List.of(
                         new ScenarioSourceReference("docker-compose.yml",
@@ -725,8 +725,8 @@ final class ScenarioSourceCatalog {
                                 "src/main/resources/application.yml", 7,
                                 "Spring Kafka bootstrap servers and serialization defaults."),
                         new ScenarioSourceReference("SystemReadyProbe",
-                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 33,
-                                "Only client wiring is checked; the external broker is not probed.")
+                                "src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyProbe.java", 51,
+                                "Use partition assignment as evidence of a broker connection.")
                 );
                 default -> throw new IllegalArgumentException("No source references for " + scenarioId + "/" + nodeId);
             };

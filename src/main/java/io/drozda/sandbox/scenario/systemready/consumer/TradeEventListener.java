@@ -10,7 +10,12 @@ public class TradeEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(TradeEventListener.class);
 
-    @KafkaListener(topics = "${app.kafka.topics.system-ready}", autoStartup = "false")
+    @KafkaListener(
+            id = "system-ready-listener",
+            clientIdPrefix = "system-ready-listener",
+            topics = "${app.kafka.topics.system-ready}",
+            autoStartup = "${scenario.system-ready.listener-auto-startup:false}"
+    )
     public void onTradeEvent(TradeEvent tradeEvent) {
         log.info("Received trade event from Kafka: {}", tradeEvent);
     }

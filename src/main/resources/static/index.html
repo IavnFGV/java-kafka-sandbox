@@ -83,6 +83,24 @@
                         <span>Run both modes and compare when the Fast Order reaches COMPLETED.</span>
                     </div>
 
+                    <div id="system-ready-inputs" class="scenario-inputs" hidden>
+                        <div class="scenario-input-field">
+                            <label for="listener-auto-startup">Listener startup</label>
+                            <select id="listener-auto-startup">
+                                <option value="true" selected>autoStartup = true</option>
+                                <option value="false">autoStartup = false</option>
+                            </select>
+                        </div>
+                        <div class="scenario-input-field">
+                            <label for="broker-availability">Kafka broker</label>
+                            <select id="broker-availability">
+                                <option value="AVAILABLE" selected>Available</option>
+                                <option value="UNAVAILABLE">Unavailable (closed port)</option>
+                            </select>
+                        </div>
+                        <span class="scenario-input-help">Change one setting, press Play, and compare listener lifecycle and Kafka client logs.</span>
+                    </div>
+
                     <div class="graph-shell">
                         <div class="controls graph-controls">
                             <button id="play-btn" type="button">Play</button>
@@ -105,7 +123,7 @@
                                 <input id="timeline-technical" type="checkbox">
                                 Technical events
                             </label>
-                            <button id="open-runtime-log" class="secondary-control" type="button">Log</button>
+                            <button id="open-runtime-log" class="secondary-control" type="button">Live logs ↗</button>
                             <button id="open-legend" class="secondary-control" type="button">Legend</button>
                         </div>
                     </div>

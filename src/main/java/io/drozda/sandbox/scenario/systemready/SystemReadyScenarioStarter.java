@@ -1,6 +1,7 @@
 package io.drozda.sandbox.scenario.systemready;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Component;
 
@@ -49,6 +50,11 @@ public class SystemReadyScenarioStarter implements ScenarioStarter {
 
     @Override
     public ActiveScenarioRuntimeState execute(String commandId, String invocationName) {
+        return execute(commandId, invocationName, Map.of());
+    }
+
+    @Override
+    public ActiveScenarioRuntimeState execute(String commandId, String invocationName, Map<String, String> parameters) {
         if (!BASELINE_READINESS.equals(commandId)) {
             throw new IllegalArgumentException("Unknown command for system-ready: " + commandId);
         }
@@ -57,9 +63,17 @@ public class SystemReadyScenarioStarter implements ScenarioStarter {
         String effectiveInvocationName = invocationName == null || invocationName.isBlank()
                 ? scenario.title() + " Command"
                 : invocationName.trim();
-        SystemReadyScenarioStatus status = systemReadyEnvironment.baselineReadiness(effectiveInvocationName);
+        boolean autoStartup = Boolean.parseBoolean(parameters.getOrDefault("listenerAutoStartup", "false"));
+        BrokerAvailability availability = BrokerAvailability.from(parameters.get("brokerAvailability"));
+        String runId = parameters.getOrDefault("technicalLogRunId", java.util.UUID.randomUUID().toString());
+        SystemReadyScenarioStatus status = systemReadyEnvironment.baselineReadiness(
+                effectiveInvocationName, autoStartup, availability, runId);
 
         scenarioRuntimeService.startActiveSession(scenario, effectiveInvocationName);
+        scenarioRuntimeService.updateNodeDetail(scenario, "listener",
+                "autoStartup=" + status.listenerAutoStartup());
+        scenarioRuntimeService.updateNodeDetail(scenario, "kafka",
+                "selected broker mode: " + status.brokerAvailability());
         pause();
         scenarioRuntimeService.updateActiveStep(scenario, 1);
         event(scenario, "component-ready", "spring-app", null, "Spring Context Ready", "READY");
@@ -73,13 +87,31 @@ public class SystemReadyScenarioStarter implements ScenarioStarter {
         if (status.listenerReady()) {
             pause();
             scenarioRuntimeService.updateActiveStep(scenario, 3);
-            event(scenario, "component-ready", "listener", null, "Listener Bean Ready", "READY");
+            event(scenario, "component-ready", "listener", null,
+                    status.listenerRunning() ? "Listener Bean Ready — container running"
+                            : "Listener Bean Ready — container stopped",
+                    status.listenerRunning() ? "RUNNING" : "WAITING");
         }
 
         if (status.kafkaTemplateReady()) {
             pause();
             scenarioRuntimeService.updateActiveStep(scenario, 4);
             event(scenario, "component-ready", null, null, "KafkaTemplate Bean Ready", "READY");
+        }
+
+        pause();
+        scenarioRuntimeService.updateActiveStep(scenario, 5);
+        String brokerLabel = status.brokerConnected()
+                ? "Kafka connected; partitions assigned"
+                : status.listenerRunning()
+                        ? status.kafkaLogs().isEmpty()
+                                ? "Kafka connection not established"
+                                : "Kafka unavailable; connection attempt logged"
+                        : "Kafka not checked; listener did not start";
+        event(scenario, "component-ready", "kafka", null, brokerLabel,
+                status.brokerConnected() ? "READY" : "WAITING");
+        for (String logLine : status.kafkaLogs()) {
+            event(scenario, "kafka-log", null, null, logLine, null);
         }
 
         pause();

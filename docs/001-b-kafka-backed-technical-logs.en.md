@@ -1,0 +1,28 @@
+# 001-b. How the platform stores and replays technical logs through Kafka
+
+[Русский](001-b-kafka-backed-technical-logs.ru.md)
+
+A regular backend log is inconvenient for interactive learning: users must find one
+relevant line among Spring, Kafka, and unrelated scenario output. The platform now
+provides a separate Live Technical Logs page instead.
+
+The platform's Kafka broker is required infrastructure. At startup it creates the
+single-partition `platform-technical-logs` topic. Scenario Kafka remains an independent
+setting. Scenario 001 can point its consumer at a closed port while its appender still
+publishes diagnostic events to the working platform broker.
+
+The appender converts selected Logback records into structured events containing the
+timestamp, scenario, run ID, level, logger, thread, client ID, message, and a concise
+explanation. A dedicated worker drains a bounded queue, so logging never blocks the
+Kafka listener. The technical producer has its own client ID and the appender accepts
+only scenario-consumer messages, preventing a recursive log-send-log loop.
+
+The page reads the partition by offset. Kafka is the only source of history and the
+offset is the replay cursor, so refreshing the page can reproduce earlier records.
+The run ID separates the current execution from previous experiments, while the level
+filter keeps the view focused.
+
+The practical takeaway is that Kafka is both the subject of the experiment and its
+observability mechanism. The same append-only log model explains Kafka and the
+learning platform itself.
+

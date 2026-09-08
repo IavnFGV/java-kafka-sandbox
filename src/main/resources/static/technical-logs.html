@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kafka-backed Live Logs</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/technical-logs.css">
+</head>
+<body>
+<main class="log-page">
+    <header class="log-page-header">
+        <div>
+            <p class="eyebrow">Kafka-backed observability</p>
+            <h1>Live technical logs</h1>
+            <p id="log-subtitle">Reading structured events from Kafka partition 0.</p>
+        </div>
+        <div class="log-actions">
+            <label><input id="auto-scroll" type="checkbox" checked> Auto-scroll</label>
+            <button id="clear-view" type="button">Clear view</button>
+        </div>
+    </header>
+    <section class="log-filters" aria-label="Log filters">
+        <label>Level
+            <select id="level-filter">
+                <option value="ALL">All</option>
+                <option value="WARN">WARN</option>
+                <option value="ERROR">ERROR</option>
+                <option value="INFO">INFO</option>
+            </select>
+        </label>
+        <span id="connection-state" class="log-connection">Connecting…</span>
+    </section>
+    <section id="technical-log-stream" class="technical-log-stream" aria-live="polite">
+        <p class="technical-log-empty">Waiting for Kafka events…</p>
+    </section>
+</main>
+<script src="/technical-logs.js"></script>
+</body>
+</html>

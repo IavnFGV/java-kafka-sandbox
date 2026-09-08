@@ -20,7 +20,8 @@ const state = {
   lastRuntimeSnapshotByScenario: {},
   timelinesByScenario: {},
   runtimeRevision: -1,
-  runInFlight: false
+  runInFlight: false,
+  lastLogRunIdByScenario: {}
 };
 
 const graph = document.getElementById("graph");
@@ -52,6 +53,9 @@ const scenarioInputs = document.getElementById("scenario-inputs");
 const keyStrategy = document.getElementById("key-strategy");
 const globalOrderingInputs = document.getElementById("global-ordering-inputs");
 const globalOrderingTopology = document.getElementById("global-ordering-topology");
+const systemReadyInputs = document.getElementById("system-ready-inputs");
+const listenerAutoStartup = document.getElementById("listener-auto-startup");
+const brokerAvailability = document.getElementById("broker-availability");
 const themeToggle = document.getElementById("theme-toggle");
 const themePanel = document.getElementById("theme-panel");
 const themeHue = document.getElementById("theme-hue");
@@ -128,7 +132,13 @@ function bindControlEvents() {
     timelineFor(state.activeScenarioId).showTechnical = timelineTechnical.checked;
     renderTimeline();
   });
-  openRuntimeLog.addEventListener("click", () => runtimeLogDialog.showModal());
+  openRuntimeLog.addEventListener("click", () => {
+    const query = new URLSearchParams({ scenarioId: state.activeScenarioId });
+    const runId = state.lastLogRunIdByScenario[state.activeScenarioId];
+    if (runId) query.set("runId", runId);
+    window.open(`/technical-logs.html?${query}`,
+      "scenario-technical-logs");
+  });
   openLegend.addEventListener("click", () => legendDialog.showModal());
   document.querySelectorAll("[data-close-dialog]").forEach((button) => {
     button.addEventListener("click", () => button.closest("dialog").close());
@@ -150,12 +160,16 @@ function runScenario() {
   state.activeRuntime = null;
   state.stepIndex = 0;
   render();
+  const runId = window.crypto.randomUUID();
+  state.lastLogRunIdByScenario[scenarioId] = runId;
+  const parameters = scenarioParameters();
+  parameters.technicalLogRunId = runId;
   fetchJson(`/api/scenarios/${scenarioId}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       invocationName: `${state.scenario.title} Run`,
-      parameters: scenarioParameters()
+      parameters
     })
   }).catch(() => {
     appendScenarioLog("Backend run failed");
@@ -342,6 +356,12 @@ function fetchJson(url, options) {
 }
 
 function scenarioParameters() {
+  if (state.scenario.id === "system-ready") {
+    return {
+      listenerAutoStartup: listenerAutoStartup.value,
+      brokerAvailability: brokerAvailability.value
+    };
+  }
   if (state.scenario.id === "key-partitioning") {
     return { keyStrategy: keyStrategy.value };
   }
@@ -373,6 +393,7 @@ function applyScenario(scenario) {
     : `<span class="backlog-caption">Foundation scenario</span>`;
   scenarioInputs.hidden = scenario.id !== "key-partitioning";
   globalOrderingInputs.hidden = scenario.id !== "global-ordering";
+  systemReadyInputs.hidden = scenario.id !== "system-ready";
   graph.setAttribute("viewBox", `0 0 ${scenario.viewportWidth} ${scenario.viewportHeight}`);
   renderScenarioList();
 }

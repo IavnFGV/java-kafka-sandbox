@@ -1,0 +1,95 @@
+.log-page {
+    width: min(1400px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 28px 0 48px;
+}
+
+.log-page-header,
+.log-filters {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.log-page-header h1 {
+    margin: 4px 0 8px;
+}
+
+.log-page-header p {
+    margin: 0;
+    color: var(--muted);
+}
+
+.log-actions,
+.log-filters label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.log-filters {
+    margin-top: 24px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px 14px 0 0;
+    background: var(--panel);
+}
+
+.log-filters select {
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.log-connection {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.technical-log-stream {
+    min-height: 420px;
+    max-height: calc(100vh - 230px);
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-top: 0;
+    border-radius: 0 0 14px 14px;
+    background: #101820;
+    color: #d9e5ee;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.technical-log-row {
+    display: grid;
+    grid-template-columns: 190px 70px minmax(180px, 280px) 1fr;
+    gap: 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.technical-log-row.warn { border-left: 4px solid #f59e0b; }
+.technical-log-row.error { border-left: 4px solid #ef4444; }
+.technical-log-row.info { border-left: 4px solid #38bdf8; }
+.technical-log-level { font-weight: 800; }
+.technical-log-source { color: #7dd3fc; }
+.technical-log-message { overflow-wrap: anywhere; }
+.technical-log-explanation {
+    grid-column: 4;
+    padding: 9px 11px;
+    border-radius: 8px;
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.12);
+    font-family: system-ui, sans-serif;
+}
+
+.technical-log-empty {
+    padding: 24px;
+    color: #94a3b8;
+}
+
+@media (max-width: 800px) {
+    .log-page-header { align-items: flex-start; flex-direction: column; }
+    .technical-log-row { grid-template-columns: 1fr; }
+    .technical-log-explanation { grid-column: 1; }
+}

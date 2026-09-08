@@ -266,6 +266,21 @@ body {
     font-size: 0.86rem;
 }
 
+#system-ready-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+}
+
+.scenario-input-field {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+
+#system-ready-inputs .scenario-input-help {
+    grid-column: 1 / -1;
+}
+
 .visualizer-column {
     min-width: 0;
 }
@@ -868,6 +883,14 @@ button:disabled {
 
     .scenario-inputs {
         grid-template-columns: 1fr;
+    }
+
+    #system-ready-inputs {
+        grid-template-columns: 1fr;
+    }
+
+    #system-ready-inputs .scenario-input-help {
+        grid-column: auto;
     }
 
     .scenario-list-panel {

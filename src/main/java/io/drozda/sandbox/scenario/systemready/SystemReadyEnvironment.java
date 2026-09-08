@@ -34,22 +34,36 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus start() {
         if (applicationContext == null) {
-            applicationContext = new SpringApplicationBuilder(SystemReadyScenarioApplication.class)
-                    .web(WebApplicationType.SERVLET)
-                    .run(
-                            "--scenario.system-ready.enabled=true",
-                            "--server.port=0",
-                            "--spring.application.name=system-ready-scenario-app",
-                            "--spring.kafka.consumer.group-id=system-ready-" + UUID.randomUUID(),
-                            "--app.kafka.topics.system-ready=system-ready-" + UUID.randomUUID(),
-                            "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.systemready.model",
-                            "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.systemready.model.TradeEvent"
-                    );
-            WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
-            baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
+            startContext(false, BrokerAvailability.AVAILABLE, UUID.randomUUID().toString());
         }
 
         return toEnvironmentStatus("STARTED", "Started system-ready scenario app.", fetchStatus());
+    }
+
+    private void startContext(boolean autoStartup, BrokerAvailability availability, String runId) {
+        String bootstrapServers = availability == BrokerAvailability.AVAILABLE
+                ? "host.docker.internal:9092"
+                : "127.0.0.1:1";
+        applicationContext = new SpringApplicationBuilder(SystemReadyScenarioApplication.class)
+                .web(WebApplicationType.SERVLET)
+                .run(
+                        "--scenario.system-ready.enabled=true",
+                        "--server.port=0",
+                        "--spring.application.name=system-ready-scenario-app",
+                        "--spring.kafka.bootstrap-servers=" + bootstrapServers,
+                        "--platform.kafka.bootstrap-servers=host.docker.internal:9092",
+                        "--app.kafka.topics.technical-logs=platform-technical-logs",
+                        "--spring.kafka.consumer.client-id=system-ready-listener",
+                        "--scenario.system-ready.listener-auto-startup=" + autoStartup,
+                        "--scenario.system-ready.broker-availability=" + availability,
+                        "--scenario.system-ready.run-id=" + runId,
+                        "--spring.kafka.consumer.group-id=system-ready-" + UUID.randomUUID(),
+                        "--app.kafka.topics.system-ready=system-ready-" + UUID.randomUUID(),
+                        "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.systemready.model",
+                        "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.systemready.model.TradeEvent"
+                );
+        WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
+        baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
     }
 
     @Override
@@ -101,15 +115,51 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
     }
 
     public synchronized SystemReadyScenarioStatus baselineReadiness(String invocationName) {
-        if (applicationContext == null) {
-            start();
+        return baselineReadiness(
+                invocationName, false, BrokerAvailability.AVAILABLE, UUID.randomUUID().toString());
+    }
+
+    public synchronized SystemReadyScenarioStatus baselineReadiness(
+            String invocationName,
+            boolean autoStartup,
+            BrokerAvailability availability,
+            String runId
+    ) {
+        if (applicationContext != null) {
+            applicationContext.close();
+            applicationContext = null;
+            baseUrl = null;
         }
+        startContext(autoStartup, availability, runId);
+        awaitObservableOutcome(autoStartup, availability);
 
         return client().post()
                 .uri("/internal/system-ready/commands/{commandId}", SystemReadyScenarioStarter.BASELINE_READINESS)
                 .body(new SystemReadyScenarioCommandRequest(invocationName))
                 .retrieve()
                 .body(SystemReadyScenarioStatus.class);
+    }
+
+    private void awaitObservableOutcome(boolean autoStartup, BrokerAvailability availability) {
+        if (!autoStartup) {
+            return;
+        }
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            SystemReadyScenarioStatus status = fetchStatus();
+            boolean observable = availability == BrokerAvailability.AVAILABLE
+                    ? status.brokerConnected()
+                    : !status.kafkaLogs().isEmpty();
+            if (observable) {
+                return;
+            }
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private SystemReadyScenarioStatus fetchStatus() {

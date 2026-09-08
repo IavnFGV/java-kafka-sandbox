@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import java.util.Map;
 
 import io.drozda.sandbox.mediator.ScenarioMediatorService;
 import io.drozda.sandbox.scenario.systemready.SystemReadyProbe;
@@ -36,10 +37,11 @@ class AllComponentsTest {
                 assertTrue(status.listenerReady());
                 assertTrue(status.kafkaTemplateReady());
                 var runtime = mediator.execute("system-ready",
-                        SystemReadyScenarioStarter.BASELINE_READINESS, "Readiness isolation test");
+                        SystemReadyScenarioStarter.BASELINE_READINESS, "Readiness isolation test",
+                        Map.of("listenerAutoStartup", "false", "brokerAvailability", "UNAVAILABLE"));
                 assertEquals("READY", runtime.nodeStatuses().get("publisher"));
-                assertEquals("READY", runtime.nodeStatuses().get("listener"));
-                assertFalse(runtime.nodeStatuses().containsKey("kafka"));
+                assertEquals("WAITING", runtime.nodeStatuses().get("listener"));
+                assertEquals("WAITING", runtime.nodeStatuses().get("kafka"));
                 assertTrue(runtime.completed());
                 assertFalse(runtime.active());
                 assertEquals("STOPPED", mediator.stopEnvironment("system-ready").lifecycleState());
@@ -56,6 +58,7 @@ class AllComponentsTest {
                 .run("--scenario.system-ready.enabled=true",
                         "--app.kafka.topics.system-ready=readiness-wiring-test",
                         "--spring.kafka.consumer.group-id=readiness-wiring-test",
+                        "--scenario.system-ready.listener-auto-startup=false",
                         "--spring.kafka.bootstrap-servers=localhost:1")) {
             assertNotNull(scenario.getBean(TradeEventPublisher.class));
             assertNotNull(scenario.getBean(TradeEventListener.class));
@@ -64,6 +67,20 @@ class AllComponentsTest {
             assertEquals(1, containers.size());
             assertTrue(containers.stream().noneMatch(container -> container.isRunning()));
             assertNull(scenario.getParent());
+        }
+    }
+
+    @Test
+    void readinessContextShouldStartListenerAndExposeConnectionFailure() {
+        try {
+            var runtime = mediator.execute("system-ready",
+                    SystemReadyScenarioStarter.BASELINE_READINESS, "Unavailable broker test",
+                    Map.of("listenerAutoStartup", "true", "brokerAvailability", "UNAVAILABLE"));
+            assertEquals("RUNNING", runtime.nodeStatuses().get("listener"));
+            assertEquals("WAITING", runtime.nodeStatuses().get("kafka"));
+            assertTrue(runtime.eventLog().stream().anyMatch(line -> line.contains("system-ready-listener")));
+        } finally {
+            mediator.stopEnvironment("system-ready");
         }
     }
 

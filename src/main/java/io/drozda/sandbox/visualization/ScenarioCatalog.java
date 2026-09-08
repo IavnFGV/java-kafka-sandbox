@@ -623,8 +623,8 @@ public class ScenarioCatalog {
                 "system-ready",
                 1,
                 "System Ready",
-                "A Spring wiring check: the application starts and creates its Kafka-facing beans before any real message is sent.",
-                "Separate application wiring failures from broker and message-flow failures before investigating Kafka behavior.",
+                "Compare listener auto-startup with an available or unavailable Kafka broker.",
+                "See independently when Spring creates a listener bean, starts its container, and establishes a Kafka connection.",
                 List.of(),
                 1180,
                 640,
@@ -634,9 +634,9 @@ public class ScenarioCatalog {
                         new ScenarioNode("publisher", "TradeEventPublisher", "service", 44, 92, 246, 88, "spring-app",
                                 "The publisher bean exists and can use KafkaTemplate; broker delivery is not tested here."),
                         new ScenarioNode("listener", "TradeEventListener", "consumer", 44, 204, 232, 88, "spring-app",
-                                "The listener bean exists; broker connection and partition assignment are not tested here."),
+                                "The listener bean always exists; autoStartup controls whether its container starts."),
                         new ScenarioNode("kafka", "Kafka Broker", "broker", 860, 246, 220, 96, null,
-                                "The external dependency required by later scenarios. Its health is not checked in scenario 001.")
+                                "Choose a real broker or a deliberately closed port before pressing Play.")
                 ),
                 List.of(
                         new ScenarioEdge("publisher-kafka", "publisher", "kafka", "configured publish path"),
@@ -656,8 +656,11 @@ public class ScenarioCatalog {
                                 "TradeEventListener is injected. This does not yet prove a broker connection or partition assignment.",
                                 List.of("event-listener-ready")),
                         new ScenarioStep("step-5", "Spring wiring ready",
-                                "The application context and Kafka-facing beans are ready for a real Kafka experiment.",
-                                List.of("event-system-ready"))
+                                "KafkaTemplate is created locally and still does not prove a broker connection.",
+                                List.of("event-system-ready")),
+                        new ScenarioStep("step-6", "Observe the selected combination",
+                                "Compare bean creation, listener-container state, broker assignment, and captured Kafka client logs.",
+                                List.of())
                 ),
                 List.of(
                         new VisualizationEvent(

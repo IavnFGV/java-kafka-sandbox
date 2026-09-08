@@ -1,0 +1,139 @@
+package io.drozda.sandbox.scenario.systemready;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.HashSet;
+import java.util.Set;
+
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.support.serializer.JsonSerializer;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
+import io.drozda.sandbox.technicallog.TechnicalLogEvent;
+
+public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> implements DisposableBean {
+
+    public static final String CLIENT_ID = "system-ready-listener";
+    private static final int MAX_EVENTS = 40;
+    private final List<String> events = new ArrayList<>();
+    private final Logger kafkaLogger;
+    private final BlockingQueue<TechnicalLogEvent> publishQueue = new ArrayBlockingQueue<>(256);
+    private final AtomicBoolean running = new AtomicBoolean(true);
+    private final KafkaProducer<String, TechnicalLogEvent> producer;
+    private final String topic;
+    private final String runId;
+    private final Thread publisherThread;
+    private final Set<String> publishedKinds = new HashSet<>();
+
+    public SystemReadyKafkaLogCapture(
+            @Value("${platform.kafka.bootstrap-servers:host.docker.internal:9092}") String platformBootstrapServers,
+            @Value("${app.kafka.topics.technical-logs:platform-technical-logs}") String topic,
+            @Value("${scenario.system-ready.run-id:standalone-run}") String runId
+    ) {
+        this.topic = topic;
+        this.runId = runId;
+        this.producer = new KafkaProducer<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, platformBootstrapServers,
+                ProducerConfig.CLIENT_ID_CONFIG, "platform-technical-log-producer",
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class,
+                ProducerConfig.ACKS_CONFIG, "1"
+        ));
+        kafkaLogger = (Logger) LoggerFactory.getLogger("org.apache.kafka.clients.NetworkClient");
+        setContext(kafkaLogger.getLoggerContext());
+        setName("system-ready-kafka-log-capture");
+        start();
+        kafkaLogger.addAppender(this);
+        publisherThread = new Thread(this::publishLoop, "system-ready-log-publisher");
+        publisherThread.setDaemon(true);
+        publisherThread.start();
+    }
+
+    @Override
+    protected synchronized void append(ILoggingEvent event) {
+        String message = event.getFormattedMessage();
+        if (message.contains(CLIENT_ID) && events.size() < MAX_EVENTS) {
+            events.add(event.getLevel() + " " + message);
+            if (publishedKinds.add(eventKind(message))) {
+                publishQueue.offer(toTechnicalEvent(event, message));
+            }
+        }
+    }
+
+    public synchronized List<String> events() {
+        return List.copyOf(events);
+    }
+
+    private TechnicalLogEvent toTechnicalEvent(ILoggingEvent event, String message) {
+        return new TechnicalLogEvent(
+                Instant.ofEpochMilli(event.getTimeStamp()).toString(),
+                "system-ready",
+                runId,
+                "KAFKA_CLIENT",
+                event.getLevel().toString(),
+                event.getLoggerName(),
+                event.getThreadName(),
+                CLIENT_ID,
+                message,
+                explain(message)
+        );
+    }
+
+    private String explain(String message) {
+        if (message.contains("could not be established")) {
+            return "The listener container is running, but its consumer cannot reach the configured broker.";
+        }
+        if (message.contains("UNKNOWN_TOPIC_OR_PARTITION")) {
+            return "Kafka has not resolved the new topic yet; this response is recoverable and the client will retry.";
+        }
+        if (message.contains("disconnected")) {
+            return "The Kafka client disconnected from a broker node and will retry according to its configuration.";
+        }
+        return null;
+    }
+
+    private String eventKind(String message) {
+        if (message.contains("could not be established")) return "connection-failed";
+        if (message.contains("UNKNOWN_TOPIC_OR_PARTITION")) return "topic-pending";
+        if (message.contains("Bootstrap broker")) return "bootstrap-disconnected";
+        if (message.contains("Node -1 disconnected")) return "node-disconnected";
+        return message;
+    }
+
+    private void publishLoop() {
+        while (running.get() || !publishQueue.isEmpty()) {
+            try {
+                TechnicalLogEvent event = publishQueue.take();
+                producer.send(new ProducerRecord<>(topic, event.scenarioId(), event));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException ignored) {
+                // A logging failure must not break the scenario or recursively produce another log event.
+            }
+        }
+    }
+
+    @Override
+    public void destroy() {
+        kafkaLogger.detachAppender(this);
+        stop();
+        running.set(false);
+        publisherThread.interrupt();
+        producer.flush();
+        producer.close(java.time.Duration.ofSeconds(2));
+    }
+}
