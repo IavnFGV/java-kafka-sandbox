@@ -1,6 +1,7 @@
 package io.drozda.sandbox.scenario.systemready;
 
 import java.util.UUID;
+import java.util.Map;
 
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -21,6 +22,9 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
+    private volatile boolean currentAutoStartup;
+    private volatile BrokerAvailability currentAvailability;
+    private volatile String currentRunId;
 
     public SystemReadyEnvironment(RestClient.Builder restClientBuilder) {
         this.restClientBuilder = restClientBuilder;
@@ -33,11 +37,33 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
 
     @Override
     public synchronized ScenarioEnvironmentStatus start() {
-        if (applicationContext == null) {
-            startContext(false, BrokerAvailability.AVAILABLE, UUID.randomUUID().toString());
-        }
+        ensureContext(false, BrokerAvailability.AVAILABLE, null);
 
         return toEnvironmentStatus("STARTED", "Started system-ready scenario app.", fetchStatus());
+    }
+
+    @Override
+    public synchronized ScenarioEnvironmentStatus start(Map<String, String> parameters) {
+        boolean autoStartup = Boolean.parseBoolean(parameters.getOrDefault("listenerAutoStartup", "false"));
+        BrokerAvailability availability = BrokerAvailability.from(parameters.get("brokerAvailability"));
+        ensureContext(autoStartup, availability, parameters.get("technicalLogRunId"));
+        return toEnvironmentStatus("STARTED", "Started system-ready scenario app.", fetchStatus());
+    }
+
+    private void ensureContext(boolean autoStartup, BrokerAvailability availability, String requestedRunId) {
+        boolean requestedRunMatches = requestedRunId == null || requestedRunId.isBlank()
+                || requestedRunId.equals(currentRunId);
+        if (applicationContext != null
+                && currentAutoStartup == autoStartup
+                && currentAvailability == availability
+                && requestedRunMatches) {
+            return;
+        }
+        closeContext();
+        startContext(autoStartup, availability,
+                requestedRunId == null || requestedRunId.isBlank()
+                        ? UUID.randomUUID().toString()
+                        : requestedRunId);
     }
 
     private void startContext(boolean autoStartup, BrokerAvailability availability, String runId) {
@@ -64,15 +90,14 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
                 );
         WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
         baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
+        currentAutoStartup = autoStartup;
+        currentAvailability = availability;
+        currentRunId = runId;
     }
 
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
-        if (applicationContext != null) {
-            applicationContext.close();
-            applicationContext = null;
-            baseUrl = null;
-        }
+        closeContext();
 
         return new ScenarioEnvironmentStatus(
                 scenarioId(),
@@ -125,12 +150,7 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
             BrokerAvailability availability,
             String runId
     ) {
-        if (applicationContext != null) {
-            applicationContext.close();
-            applicationContext = null;
-            baseUrl = null;
-        }
-        startContext(autoStartup, availability, runId);
+        ensureContext(autoStartup, availability, runId);
         awaitObservableOutcome(autoStartup, availability);
 
         SystemReadyScenarioStatus status = client().post()
@@ -172,9 +192,17 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
     private void closeContextAfterAttemptLimit() {
         applicationContext.getBean(SystemReadyKafkaLogCapture.class)
                 .recordAttemptLimitReached(SystemReadyKafkaLogCapture.CONNECTION_ATTEMPT_LIMIT);
-        applicationContext.close();
+        closeContext();
+    }
+
+    private void closeContext() {
+        if (applicationContext != null) {
+            applicationContext.close();
+        }
         applicationContext = null;
         baseUrl = null;
+        currentAvailability = null;
+        currentRunId = null;
     }
 
     private SystemReadyScenarioStatus fetchStatus() {

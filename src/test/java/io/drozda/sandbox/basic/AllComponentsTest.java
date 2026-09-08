@@ -11,6 +11,8 @@ import java.util.Map;
 
 import io.drozda.sandbox.mediator.ScenarioMediatorService;
 import io.drozda.sandbox.scenario.systemready.SystemReadyProbe;
+import io.drozda.sandbox.scenario.systemready.SystemReadyEnvironment;
+import io.drozda.sandbox.scenario.systemready.BrokerAvailability;
 import io.drozda.sandbox.scenario.systemready.SystemReadyScenarioStarter;
 import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioApplication;
 import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioController;
@@ -21,6 +23,7 @@ import io.drozda.sandbox.scenario.systemready.producer.TradeEventPublisher;
 class AllComponentsTest {
     @Autowired ApplicationContext context;
     @Autowired ScenarioMediatorService mediator;
+    @Autowired SystemReadyEnvironment systemReadyEnvironment;
 
     @Test
     void shouldKeepScenarioBeansOutOfPlatformAndSupportReadinessRestart() {
@@ -42,6 +45,11 @@ class AllComponentsTest {
                 assertEquals("READY", runtime.nodeStatuses().get("publisher"));
                 assertEquals("WAITING", runtime.nodeStatuses().get("listener"));
                 assertEquals("WAITING", runtime.nodeStatuses().get("kafka"));
+                var readiness = systemReadyEnvironment.baselineReadiness(
+                        "single-context-check", false, BrokerAvailability.UNAVAILABLE, null);
+                assertEquals(1, readiness.kafkaLogs().stream()
+                        .filter(line -> line.contains("Spring created TradeEventPublisher"))
+                        .count());
                 assertTrue(runtime.completed());
                 assertFalse(runtime.active());
                 assertEquals("STOPPED", mediator.stopEnvironment("system-ready").lifecycleState());

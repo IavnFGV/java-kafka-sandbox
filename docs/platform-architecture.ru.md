@@ -147,7 +147,9 @@ Mediator выбирает их по `scenarioId()`. `runDefault()` берёт п
    включает автоматическое воспроизведение и отправляет
    `POST /api/scenarios/system-ready/run` с именем запуска.
 2. [`ScenarioGraphController.runScenario()`](../src/main/java/io/drozda/sandbox/visualization/ScenarioGraphController.java#L167) передаёт запрос в mediator.
-3. Mediator находит [`SystemReadyEnvironment`](../src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyEnvironment.java#L35) и вызывает `start()`.
+3. Mediator находит [`SystemReadyEnvironment`](../src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyEnvironment.java#L35) и вызывает
+   параметризованный `start(parameters)`. Поэтому context сразу создаётся с выбранными
+   `autoStartup`, broker mode и run ID, а starter повторно его не создаёт.
 4. Environment запускает [`SystemReadyScenarioApplication`](../src/main/java/io/drozda/sandbox/scenario/systemready/app/SystemReadyScenarioApplication.java#L12) через
    `SpringApplicationBuilder.run()` и сохраняет `ConfigurableApplicationContext`.
    Созданный HTTP-порт читается из `WebServerApplicationContext`, а адрес сохраняется

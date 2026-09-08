@@ -50,9 +50,9 @@ public class ScenarioMediatorService {
             String invocationName,
             Map<String, String> parameters
     ) {
-        startEnvironment(scenarioId);
-        return starterFor(scenarioId).execute(commandId, invocationName,
-                parameters != null ? parameters : Map.of());
+        Map<String, String> effectiveParameters = parameters != null ? parameters : Map.of();
+        environmentFor(scenarioId).start(effectiveParameters);
+        return starterFor(scenarioId).execute(commandId, invocationName, effectiveParameters);
     }
 
     public ActiveScenarioRuntimeState runDefault(String scenarioId, String invocationName) {

@@ -145,7 +145,10 @@ structures: 001 uses a probe without a Kafka experiment.
 1. The browser calls [`runScenario()`](../src/main/resources/static/app.js#L138), clears the selected local timeline, enables
    autoplay, and sends `POST /api/scenarios/system-ready/run` with a run name.
 2. [`ScenarioGraphController.runScenario()`](../src/main/java/io/drozda/sandbox/visualization/ScenarioGraphController.java#L167) forwards the request to the mediator.
-3. The mediator finds [`SystemReadyEnvironment`](../src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyEnvironment.java#L35) and calls `start()`.
+3. The mediator finds [`SystemReadyEnvironment`](../src/main/java/io/drozda/sandbox/scenario/systemready/SystemReadyEnvironment.java#L35) and calls
+   parameterized `start(parameters)`. The context is therefore created immediately
+   with the selected `autoStartup`, broker mode, and run ID, and the starter does not
+   create it a second time.
 4. The environment calls `SpringApplicationBuilder.run()` for
    [`SystemReadyScenarioApplication`](../src/main/java/io/drozda/sandbox/scenario/systemready/app/SystemReadyScenarioApplication.java#L12) and stores the resulting
    `ConfigurableApplicationContext`. It reads the actual server port through
