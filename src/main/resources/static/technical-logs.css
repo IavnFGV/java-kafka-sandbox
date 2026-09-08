@@ -72,6 +72,7 @@
 .technical-log-row.warn { border-left: 4px solid #f59e0b; }
 .technical-log-row.error { border-left: 4px solid #ef4444; }
 .technical-log-row.info { border-left: 4px solid #38bdf8; }
+.technical-log-row.important { background: rgba(245, 158, 11, 0.07); }
 .technical-log-level { font-weight: 800; }
 .technical-log-source { color: #7dd3fc; }
 .technical-log-message { overflow-wrap: anywhere; }

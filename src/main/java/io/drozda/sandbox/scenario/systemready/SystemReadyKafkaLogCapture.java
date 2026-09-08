@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -27,7 +28,7 @@ import io.drozda.sandbox.technicallog.TechnicalLogEvent;
 public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> implements DisposableBean {
 
     public static final String CLIENT_ID = "system-ready-listener";
-    private static final int MAX_EVENTS = 40;
+    private static final int MAX_EVENTS = 500;
     private final List<String> events = new ArrayList<>();
     private final List<Logger> kafkaLoggers;
     private final BlockingQueue<TechnicalLogEvent> publishQueue = new ArrayBlockingQueue<>(256);
@@ -36,7 +37,8 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
     private final String topic;
     private final String runId;
     private final Thread publisherThread;
-    private final Set<String> publishedKinds = new HashSet<>();
+    private final Set<String> explainedKinds = new HashSet<>();
+    private final AtomicInteger connectionFailures = new AtomicInteger();
 
     public SystemReadyKafkaLogCapture(
             @Value("${platform.kafka.bootstrap-servers:host.docker.internal:9092}") String platformBootstrapServers,
@@ -71,12 +73,12 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
     @Override
     protected synchronized void append(ILoggingEvent event) {
         String message = event.getFormattedMessage();
+        if (message.contains(CLIENT_ID) && message.contains("could not be established")) {
+            connectionFailures.incrementAndGet();
+        }
         if (message.contains(CLIENT_ID) && events.size() < MAX_EVENTS) {
             events.add(event.getLevel() + " " + message);
-            String kind = eventKind(message);
-            if (kind != null && publishedKinds.add(kind)) {
-                publishQueue.offer(toTechnicalEvent(event, message));
-            }
+            publishQueue.offer(toTechnicalEvent(event, message));
         }
     }
 
@@ -84,9 +86,13 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
         return List.copyOf(events);
     }
 
-    public synchronized void recordObservationTimeout(int timeoutSeconds) {
-        String message = "Connection observation timed out after " + timeoutSeconds
-                + " seconds; stopping the scenario listener to end retries.";
+    public int connectionFailureCount() {
+        return connectionFailures.get();
+    }
+
+    public synchronized void recordAttemptLimitReached(int attemptLimit) {
+        String message = "Connection attempt limit reached after " + attemptLimit
+                + " failures; closing the disposable scenario context.";
         events.add("INFO " + message);
         publishQueue.offer(new TechnicalLogEvent(
                 Instant.now().toString(),
@@ -98,7 +104,7 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
                 Thread.currentThread().getName(),
                 CLIENT_ID,
                 message,
-                "Kafka consumers normally retry indefinitely; the learning scenario stops after a bounded observation window."
+                "Kafka consumers normally retry indefinitely; this learning experiment closes its context after ten failed attempts."
         ));
     }
 
@@ -113,7 +119,7 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
                 event.getThreadName(),
                 CLIENT_ID,
                 message,
-                explain(message)
+                explanationForFirstOccurrence(message)
         );
     }
 
@@ -143,6 +149,14 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
             return "The Kafka client disconnected from a broker node and will retry according to its configuration.";
         }
         return null;
+    }
+
+    private String explanationForFirstOccurrence(String message) {
+        String kind = eventKind(message);
+        if (kind == null || !explainedKinds.add(kind)) {
+            return null;
+        }
+        return explain(message);
     }
 
     private String eventKind(String message) {
@@ -182,6 +196,10 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
         stop();
         running.set(false);
         publisherThread.interrupt();
+        TechnicalLogEvent queued;
+        while ((queued = publishQueue.poll()) != null) {
+            producer.send(new ProducerRecord<>(topic, queued.scenarioId(), queued));
+        }
         producer.flush();
         producer.close(java.time.Duration.ofSeconds(2));
     }

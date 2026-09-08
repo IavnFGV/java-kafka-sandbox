@@ -8,7 +8,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 
 import io.drozda.sandbox.mediator.ScenarioEnvironmentStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
@@ -19,7 +18,7 @@ import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioStatus;
 @Component
 public class SystemReadyEnvironment implements ScenarioEnvironment {
 
-    private static final int UNAVAILABLE_OBSERVATION_SECONDS = 5;
+    private static final int MAX_CONNECTION_FAILURES = 10;
     private final RestClient.Builder restClientBuilder;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
@@ -141,7 +140,7 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
                 .retrieve()
                 .body(SystemReadyScenarioStatus.class);
         if (autoStartup && availability == BrokerAvailability.UNAVAILABLE) {
-            stopListenerAfterObservation();
+            closeContextAfterAttemptLimit();
         }
         return status;
     }
@@ -150,13 +149,16 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
         if (!autoStartup) {
             return;
         }
-        int timeoutSeconds = availability == BrokerAvailability.AVAILABLE
-                ? 10
-                : UNAVAILABLE_OBSERVATION_SECONDS;
+        int timeoutSeconds = availability == BrokerAvailability.AVAILABLE ? 10 : 30;
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(timeoutSeconds);
         while (System.nanoTime() < deadline) {
             SystemReadyScenarioStatus status = fetchStatus();
             if (availability == BrokerAvailability.AVAILABLE && status.brokerConnected()) {
+                return;
+            }
+            if (availability == BrokerAvailability.UNAVAILABLE
+                    && applicationContext.getBean(SystemReadyKafkaLogCapture.class)
+                    .connectionFailureCount() >= MAX_CONNECTION_FAILURES) {
                 return;
             }
             try {
@@ -168,14 +170,12 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
         }
     }
 
-    private void stopListenerAfterObservation() {
+    private void closeContextAfterAttemptLimit() {
         applicationContext.getBean(SystemReadyKafkaLogCapture.class)
-                .recordObservationTimeout(UNAVAILABLE_OBSERVATION_SECONDS);
-        var container = applicationContext.getBean(KafkaListenerEndpointRegistry.class)
-                .getListenerContainer("system-ready-listener");
-        if (container != null && container.isRunning()) {
-            container.stop();
-        }
+                .recordAttemptLimitReached(MAX_CONNECTION_FAILURES);
+        applicationContext.close();
+        applicationContext = null;
+        baseUrl = null;
     }
 
     private SystemReadyScenarioStatus fetchStatus() {
