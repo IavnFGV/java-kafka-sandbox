@@ -29,7 +29,7 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
     public static final String CLIENT_ID = "system-ready-listener";
     private static final int MAX_EVENTS = 40;
     private final List<String> events = new ArrayList<>();
-    private final Logger kafkaLogger;
+    private final List<Logger> kafkaLoggers;
     private final BlockingQueue<TechnicalLogEvent> publishQueue = new ArrayBlockingQueue<>(256);
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final KafkaProducer<String, TechnicalLogEvent> producer;
@@ -52,11 +52,17 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
                 ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class,
                 ProducerConfig.ACKS_CONFIG, "1"
         ));
-        kafkaLogger = (Logger) LoggerFactory.getLogger("org.apache.kafka.clients.NetworkClient");
-        setContext(kafkaLogger.getLoggerContext());
+        kafkaLoggers = List.of(
+                logger("org.apache.kafka.clients.NetworkClient"),
+                logger("org.apache.kafka.clients.Metadata"),
+                logger("org.apache.kafka.clients.consumer.internals.ConsumerCoordinator"),
+                logger("org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer"),
+                logger("org.springframework.kafka.listener.KafkaMessageListenerContainer")
+        );
+        setContext(kafkaLoggers.get(0).getLoggerContext());
         setName("system-ready-kafka-log-capture");
         start();
-        kafkaLogger.addAppender(this);
+        kafkaLoggers.forEach(logger -> logger.addAppender(this));
         publisherThread = new Thread(this::publishLoop, "system-ready-log-publisher");
         publisherThread.setDaemon(true);
         publisherThread.start();
@@ -67,7 +73,8 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
         String message = event.getFormattedMessage();
         if (message.contains(CLIENT_ID) && events.size() < MAX_EVENTS) {
             events.add(event.getLevel() + " " + message);
-            if (publishedKinds.add(eventKind(message))) {
+            String kind = eventKind(message);
+            if (kind != null && publishedKinds.add(kind)) {
                 publishQueue.offer(toTechnicalEvent(event, message));
             }
         }
@@ -93,6 +100,21 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
     }
 
     private String explain(String message) {
+        if (message.contains("partitions assigned")) {
+            return "The listener is connected and Kafka has assigned partitions to this consumer.";
+        }
+        if (message.contains("Successfully joined group")) {
+            return "The consumer successfully joined its Kafka consumer group.";
+        }
+        if (message.contains("Discovered group coordinator")) {
+            return "The consumer reached Kafka and discovered the broker coordinating its group.";
+        }
+        if (message.contains("Cluster ID")) {
+            return "The client received cluster metadata, confirming communication with Kafka.";
+        }
+        if (message.contains("Subscribed to topic")) {
+            return "The listener container started its consumer and subscribed to the configured topic.";
+        }
         if (message.contains("could not be established")) {
             return "The listener container is running, but its consumer cannot reach the configured broker.";
         }
@@ -106,11 +128,20 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
     }
 
     private String eventKind(String message) {
+        if (message.contains("partitions assigned")) return "partitions-assigned";
+        if (message.contains("Successfully joined group")) return "group-joined";
+        if (message.contains("Discovered group coordinator")) return "coordinator-discovered";
+        if (message.contains("Cluster ID")) return "cluster-metadata";
+        if (message.contains("Subscribed to topic")) return "topic-subscribed";
         if (message.contains("could not be established")) return "connection-failed";
         if (message.contains("UNKNOWN_TOPIC_OR_PARTITION")) return "topic-pending";
         if (message.contains("Bootstrap broker")) return "bootstrap-disconnected";
         if (message.contains("Node -1 disconnected")) return "node-disconnected";
-        return message;
+        return null;
+    }
+
+    private Logger logger(String name) {
+        return (Logger) LoggerFactory.getLogger(name);
     }
 
     private void publishLoop() {
@@ -129,7 +160,7 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
 
     @Override
     public void destroy() {
-        kafkaLogger.detachAppender(this);
+        kafkaLoggers.forEach(logger -> logger.detachAppender(this));
         stop();
         running.set(false);
         publisherThread.interrupt();
