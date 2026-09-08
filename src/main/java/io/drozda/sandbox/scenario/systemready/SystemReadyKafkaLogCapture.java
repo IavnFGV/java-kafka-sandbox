@@ -28,6 +28,7 @@ import io.drozda.sandbox.technicallog.TechnicalLogEvent;
 public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> implements DisposableBean {
 
     public static final String CLIENT_ID = "system-ready-listener";
+    public static final int CONNECTION_ATTEMPT_LIMIT = 10;
     private static final int MAX_EVENTS = 500;
     private final List<String> events = new ArrayList<>();
     private final List<Logger> kafkaLoggers;
@@ -119,7 +120,7 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
                 event.getThreadName(),
                 CLIENT_ID,
                 message,
-                explanationForFirstOccurrence(message)
+                explanationForEvent(message)
         );
     }
 
@@ -151,7 +152,12 @@ public class SystemReadyKafkaLogCapture extends AppenderBase<ILoggingEvent> impl
         return null;
     }
 
-    private String explanationForFirstOccurrence(String message) {
+    private String explanationForEvent(String message) {
+        if (message.contains("could not be established")) {
+            int attempt = Math.min(connectionFailures.get(), CONNECTION_ATTEMPT_LIMIT);
+            return "Failed connection attempt " + attempt + " of " + CONNECTION_ATTEMPT_LIMIT
+                    + ". The experiment will close its Spring context after the final attempt.";
+        }
         String kind = eventKind(message);
         if (kind == null || !explainedKinds.add(kind)) {
             return null;

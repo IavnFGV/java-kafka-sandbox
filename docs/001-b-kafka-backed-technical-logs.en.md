@@ -24,9 +24,9 @@ filter keeps the view focused.
 
 For an unavailable broker, the platform counts connection failures. After the tenth
 failure, it publishes an explicit limit event and closes the child Spring context;
-otherwise a Kafka consumer would keep reconnecting forever. The page shows every
-captured event, while only the first important event of each semantic type receives
-an explanation and highlighted background.
+otherwise a Kafka consumer would keep reconnecting forever. Every connection failure
+is numbered from `1 of 10` through `10 of 10` and highlighted. For other repeated
+events, only the first event of each semantic type receives an explanation.
 
 The practical takeaway is that Kafka is both the subject of the experiment and its
 observability mechanism. The same append-only log model explains Kafka and the
