@@ -54,7 +54,7 @@ function render() {
     return;
   }
   stream.innerHTML = visible.map((event) => `
-    <article class="technical-log-row ${escapeHtml(event.level.toLowerCase())}">
+    <article class="technical-log-row ${escapeHtml(event.level.toLowerCase())}${event.explanation ? " important" : ""}">
       <time>${escapeHtml(formatTimestamp(event.timestamp))}</time>
       <span class="technical-log-level">${escapeHtml(event.level)}</span>
       <span class="technical-log-source">${escapeHtml(event.source)} · ${escapeHtml(event.clientId)}</span>

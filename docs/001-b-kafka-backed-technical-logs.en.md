@@ -22,9 +22,11 @@ offset is the replay cursor, so refreshing the page can reproduce earlier record
 The run ID separates the current execution from previous experiments, while the level
 filter keeps the view focused.
 
-For an unavailable broker, the observation window is limited to five seconds. The
-platform then publishes an explicit timeout event and stops the listener container;
-otherwise a Kafka consumer would keep reconnecting and producing retry logs forever.
+For an unavailable broker, the platform counts connection failures. After the tenth
+failure, it publishes an explicit limit event and closes the child Spring context;
+otherwise a Kafka consumer would keep reconnecting forever. The page shows every
+captured event, while only the first important event of each semantic type receives
+an explanation and highlighted background.
 
 The practical takeaway is that Kafka is both the subject of the experiment and its
 observability mechanism. The same append-only log model explains Kafka and the
