@@ -65,7 +65,7 @@ public class SystemReadyScenarioStarter implements ScenarioStarter {
                 : invocationName.trim();
         boolean autoStartup = Boolean.parseBoolean(parameters.getOrDefault("listenerAutoStartup", "false"));
         BrokerAvailability availability = BrokerAvailability.from(parameters.get("brokerAvailability"));
-        String runId = parameters.getOrDefault("technicalLogRunId", java.util.UUID.randomUUID().toString());
+        String runId = parameters.get("technicalLogRunId");
         SystemReadyScenarioStatus status = systemReadyEnvironment.baselineReadiness(
                 effectiveInvocationName, autoStartup, availability, runId);
 

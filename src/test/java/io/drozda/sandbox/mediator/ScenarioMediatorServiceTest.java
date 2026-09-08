@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,9 +27,11 @@ class ScenarioMediatorServiceTest {
 
     @Test
     void shouldStartEnvironmentBeforeExecutingCommand() {
-        mediatorService.execute("system-ready", "baseline-readiness", "mediator-test");
+        mediatorService.execute("system-ready", "baseline-readiness", "mediator-test",
+                Map.of("listenerAutoStartup", "true"));
 
         assertEquals(1, environment.startCalls);
+        assertEquals(Map.of("listenerAutoStartup", "true"), environment.lastStartParameters);
         assertEquals("baseline-readiness", starter.lastCommandId);
         assertEquals("mediator-test", starter.lastInvocationName);
     }
@@ -95,6 +98,7 @@ class ScenarioMediatorServiceTest {
     private static final class TestScenarioEnvironment implements ScenarioEnvironment {
 
         private int startCalls;
+        private Map<String, String> lastStartParameters = Map.of();
         private String state = "STOPPED";
 
         @Override
@@ -107,6 +111,12 @@ class ScenarioMediatorServiceTest {
             startCalls += 1;
             state = "STARTED";
             return status();
+        }
+
+        @Override
+        public ScenarioEnvironmentStatus start(Map<String, String> parameters) {
+            lastStartParameters = parameters;
+            return start();
         }
 
         @Override
