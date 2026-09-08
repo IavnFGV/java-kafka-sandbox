@@ -57,6 +57,58 @@ The Kafka arrows apply to experiments 002–012. Scenario 001 uses a probe and s
 no test message. Separate contexts do not provide process isolation: all share
 one JVM's resources.
 
+## Scenario technical-log contract
+
+Live Technical Logs is the complete log of one child Spring context run, not a
+preselected list of “useful” Kafka messages. The user should see approximately the
+same stream a developer would see in the backend console: Spring startup, component
+creation, Kafka client lifecycle, retries, rebalances, shutdown, and failures.
+
+Filtering must not discard events. It is a presentation concern only:
+
+- every record is stored in `platform-technical-logs` and displayed in Kafka-offset order;
+- an important record receives a marker, explanation, and highlight while preserving its raw text;
+- repeated important records remain visible—for example, connection failures become
+  `attempt 1 of 10`, `attempt 2 of 10`, and so on;
+- secondary records remain visible without explanations;
+- level, source, logger, thread, and client ID are UI filters, not data-loss rules.
+
+Every run must include a `scenarioId` and unique `runId` in every structured record.
+They separate the active experiment from history. The contract must not assume one
+context: a future scenario containing several applications will also need a stable
+`contextId` or `applicationId`.
+
+```mermaid
+flowchart LR
+    C[Scenario Spring context] -->|all Logback events| A[Scenario log appender]
+    A -->|structured record| T[(platform-technical-logs)]
+    T -->|partition + offset + runId| P[Live Logs page]
+    P --> R[Raw chronological stream]
+    P --> H[Markers and explanations]
+```
+
+Experiment termination always publishes exactly one terminal marker after ordinary records:
+
+| Marker | Color | Meaning |
+| --- | --- | --- |
+| `EXPERIMENT_COMPLETED` | Green | The experiment reached its expected result, including an expected failure demonstration. |
+| `EXPERIMENT_FAILED` | Red | The experiment did not prove its expected result or ended with an exception. |
+| `EXPERIMENT_STOPPED` | Gray | The user stopped the experiment before a result. |
+
+“Kafka unavailable” does not necessarily mean `EXPERIMENT_FAILED`. If the goal is to
+show ten failed connections and then close a disposable context, green
+`EXPERIMENT_COMPLETED` means the expected behavior was demonstrated correctly.
+
+The appender performs no network I/O on the logging thread. It writes to a bounded
+queue, and a worker publishes to Kafka. The technical producer has a separate client
+ID and is excluded from capture to prevent a “log → publish → new log” cycle. Queue
+overflow must create an observable platform event instead of silently losing a record.
+
+All contexts currently share one Logback `LoggerContext`. A root appender alone is
+therefore insufficient: it can capture the main application or a neighboring experiment.
+The capture boundary must exist before child-context startup, correlation metadata must
+reach listener/executor threads, and capture ends only after the terminal marker.
+
 ## The platform's two interfaces
 
 `ScenarioEnvironment` manages lifecycle:
@@ -206,6 +258,11 @@ Add each node's key locations to [`ScenarioSourceCatalog`](../src/main/java/io/d
 behavior in a scenario article. Checks should verify observations, not just green
 colors. Examples include [`AllComponentsTest`](../src/test/java/io/drozda/sandbox/basic/AllComponentsTest.java#L25), [`TradeFlowScenarioTest`](../src/test/java/io/drozda/sandbox/scenario/tradeeventflow/TradeFlowScenarioTest.java#L21), and
 [`ScenarioRuntimeServiceTest`](../src/test/java/io/drozda/sandbox/visualization/ScenarioRuntimeServiceTest.java#L17).
+
+In addition to its functional result, every new scenario must satisfy the log
+contract: create a `runId`, capture its context's complete stream, mark important
+events without deleting the rest, and publish exactly one terminal marker. A test
+must verify at least an ordinary record, an important marker, and correct termination.
 
 Current boundaries are a shared active runtime session, in-memory history,
 a bounded journal without an explicit cursor-gap response, and HTTP within one

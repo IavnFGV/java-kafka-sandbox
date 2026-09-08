@@ -2,6 +2,9 @@
 
 [Русский](001-b-kafka-backed-technical-logs.ru.md)
 
+The mandatory cross-scenario contract is defined in
+[Scenario technical-log contract](platform-architecture.en.md#scenario-technical-log-contract).
+
 A regular backend log is inconvenient for interactive learning: users must find one
 relevant line among Spring, Kafka, and unrelated scenario output. The platform now
 provides a separate Live Technical Logs page instead.
