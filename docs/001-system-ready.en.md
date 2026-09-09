@@ -4,6 +4,8 @@
 
 [How technical logs are stored and replayed through Kafka](001-b-kafka-backed-technical-logs.en.md)
 
+[Observing a managed Spring context startup](001-c-managed-spring-context-logs.en.md)
+
 ## Before / after
 
 - Before: creating a `KafkaTemplate` was incorrectly treated as proof that the broker was available.

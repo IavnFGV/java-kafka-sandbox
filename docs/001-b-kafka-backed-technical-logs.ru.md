@@ -2,6 +2,8 @@
 
 [English](001-b-kafka-backed-technical-logs.en.md)
 
+[Как увидеть запуск управляемого Spring context](001-c-managed-spring-context-logs.ru.md)
+
 Общий обязательный контракт для всех сценариев описан в разделе
 [«Контракт технического лога сценария»](platform-architecture.ru.md#контракт-технического-лога-сценария).
 
