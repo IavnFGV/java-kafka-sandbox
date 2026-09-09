@@ -73,6 +73,16 @@
 .technical-log-row.error { border-left: 4px solid #ef4444; }
 .technical-log-row.info { border-left: 4px solid #38bdf8; }
 .technical-log-row.important { background: rgba(245, 158, 11, 0.07); }
+.technical-log-row.success {
+    border-left: 4px solid #22c55e;
+    background: rgba(34, 197, 94, 0.1);
+}
+.technical-log-row.failure {
+    border-left: 4px solid #ef4444;
+    background: rgba(239, 68, 68, 0.1);
+}
+.technical-log-row.success .technical-log-explanation { color: #bbf7d0; background: rgba(34, 197, 94, 0.14); }
+.technical-log-row.failure .technical-log-explanation { color: #fecaca; background: rgba(239, 68, 68, 0.14); }
 .technical-log-level { font-weight: 800; }
 .technical-log-source { color: #7dd3fc; }
 .technical-log-message { overflow-wrap: anywhere; }

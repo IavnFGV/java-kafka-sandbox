@@ -4,6 +4,8 @@
 
 [Как технические логи сохраняются и воспроизводятся через Kafka](001-b-kafka-backed-technical-logs.ru.md)
 
+[Как увидеть запуск управляемого Spring context](001-c-managed-spring-context-logs.ru.md)
+
 ## Было / стало
 
 - Было: создание `KafkaTemplate` ошибочно воспринималось как доступность broker.

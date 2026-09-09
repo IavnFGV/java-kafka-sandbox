@@ -2,6 +2,8 @@
 
 [Русский](001-b-kafka-backed-technical-logs.ru.md)
 
+[Observing a managed Spring context startup](001-c-managed-spring-context-logs.en.md)
+
 The mandatory cross-scenario contract is defined in
 [Scenario technical-log contract](platform-architecture.en.md#scenario-technical-log-contract).
 

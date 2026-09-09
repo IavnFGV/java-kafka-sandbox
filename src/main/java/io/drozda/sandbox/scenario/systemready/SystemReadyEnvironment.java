@@ -15,19 +15,25 @@ import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
 import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioApplication;
 import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioCommandRequest;
 import io.drozda.sandbox.scenario.systemready.app.SystemReadyScenarioStatus;
+import io.drozda.sandbox.technicallog.ManagedContextTechnicalLogPublisher;
 
 @Component
 public class SystemReadyEnvironment implements ScenarioEnvironment {
 
     private final RestClient.Builder restClientBuilder;
+    private final ManagedContextTechnicalLogPublisher technicalLogs;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
     private volatile boolean currentAutoStartup;
     private volatile BrokerAvailability currentAvailability;
     private volatile String currentRunId;
 
-    public SystemReadyEnvironment(RestClient.Builder restClientBuilder) {
+    public SystemReadyEnvironment(
+            RestClient.Builder restClientBuilder,
+            ManagedContextTechnicalLogPublisher technicalLogs
+    ) {
         this.restClientBuilder = restClientBuilder;
+        this.technicalLogs = technicalLogs;
     }
 
     @Override
@@ -70,9 +76,11 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
         String bootstrapServers = availability == BrokerAvailability.AVAILABLE
                 ? "host.docker.internal:9092"
                 : "127.0.0.1:1";
-        applicationContext = new SpringApplicationBuilder(SystemReadyScenarioApplication.class)
-                .web(WebApplicationType.SERVLET)
-                .run(
+        technicalLogs.begin(scenarioId(), runId, "CHILD_CONTEXT_STARTING");
+        try {
+            applicationContext = new SpringApplicationBuilder(SystemReadyScenarioApplication.class)
+                    .web(WebApplicationType.SERVLET)
+                    .run(
                         "--scenario.system-ready.enabled=true",
                         "--server.port=0",
                         "--spring.application.name=system-ready-scenario-app",
@@ -87,12 +95,23 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
                         "--app.kafka.topics.system-ready=system-ready-" + UUID.randomUUID(),
                         "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.systemready.model",
                         "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.systemready.model.TradeEvent"
-                );
-        WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
-        baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
-        currentAutoStartup = autoStartup;
-        currentAvailability = availability;
-        currentRunId = runId;
+                    );
+            WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
+            baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
+            currentAutoStartup = autoStartup;
+            currentAvailability = availability;
+            currentRunId = runId;
+            technicalLogs.marker("CHILD_CONTEXT_STARTED", "INFO",
+                    "Managed Spring context started on " + baseUrl + ".",
+                    "The child context completed initialization and is ready for the scenario command.");
+        } catch (RuntimeException exception) {
+            technicalLogs.marker("CHILD_CONTEXT_START_FAILED", "ERROR",
+                    "Managed Spring context failed to start: " + exception.getMessage(),
+                    "Spring could not complete the child context initialization.");
+            throw exception;
+        } finally {
+            technicalLogs.end();
+        }
     }
 
     @Override
@@ -197,7 +216,16 @@ public class SystemReadyEnvironment implements ScenarioEnvironment {
 
     private void closeContext() {
         if (applicationContext != null) {
-            applicationContext.close();
+            String runId = currentRunId != null ? currentRunId : UUID.randomUUID().toString();
+            technicalLogs.begin(scenarioId(), runId, "CHILD_CONTEXT_STOPPING");
+            try {
+                applicationContext.close();
+                technicalLogs.marker("CHILD_CONTEXT_STOPPED", "INFO",
+                        "Managed Spring context stopped.",
+                        "The child context released its listener container, web server, and Spring beans.");
+            } finally {
+                technicalLogs.end();
+            }
         }
         applicationContext = null;
         baseUrl = null;
