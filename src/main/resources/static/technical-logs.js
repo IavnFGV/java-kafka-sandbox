@@ -6,6 +6,7 @@ const levelFilter = document.getElementById("level-filter");
 const autoScroll = document.getElementById("auto-scroll");
 const events = [];
 let afterOffset = -1;
+let replayGeneration = 0;
 const timestampFormatter = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
   month: "2-digit",
@@ -20,12 +21,16 @@ const timestampFormatter = new Intl.DateTimeFormat(undefined, {
 document.getElementById("log-subtitle").textContent =
   `Scenario: ${scenarioId}${runId ? ` · run: ${runId}` : ""}. Kafka is the source of truth; offset is the replay cursor.`;
 document.getElementById("clear-view").addEventListener("click", () => {
+  replayGeneration += 1;
   events.length = 0;
+  afterOffset = -1;
+  connectionState.textContent = "Replaying from the beginning…";
   render();
 });
 levelFilter.addEventListener("change", render);
 
 function poll() {
+  const generation = replayGeneration;
   const query = new URLSearchParams({ after: afterOffset, scenarioId });
   if (runId) query.set("runId", runId);
   fetch(`/api/technical-logs?${query}`)
@@ -34,6 +39,10 @@ function poll() {
       return response.json();
     })
     .then((batch) => {
+      if (generation !== replayGeneration) {
+        window.setTimeout(poll, 0);
+        return;
+      }
       afterOffset = batch.nextOffset;
       events.push(...batch.events);
       connectionState.textContent = `Kafka connected · offset ${afterOffset}`;
@@ -41,6 +50,10 @@ function poll() {
       window.setTimeout(poll, 350);
     })
     .catch(() => {
+      if (generation !== replayGeneration) {
+        window.setTimeout(poll, 0);
+        return;
+      }
       connectionState.textContent = "Kafka unavailable · retrying";
       window.setTimeout(poll, 1500);
     });

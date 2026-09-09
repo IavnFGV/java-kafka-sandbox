@@ -35,6 +35,11 @@ offset is the replay cursor, so refreshing the page can reproduce earlier record
 The run ID separates the current execution from previous experiments, while the level
 filter keeps the view focused.
 
+`Replay from start` clears the browser rows, resets the offset cursor to `-1`, and
+reads the selected run's history from Kafka again. It also discards a response that
+may have been requested before the click, preventing an old cursor from overwriting
+the reset.
+
 For an unavailable broker, the platform counts connection failures. After the tenth
 failure, it publishes an explicit limit event and closes the child Spring context;
 otherwise a Kafka consumer would keep reconnecting forever. Every connection failure
