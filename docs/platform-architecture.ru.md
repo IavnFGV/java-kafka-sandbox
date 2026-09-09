@@ -110,12 +110,14 @@ Appender не выполняет сеть в потоке логирования
 Граница захвата создаётся до старта дочернего context, correlation metadata должна
 попадать в listener/executor threads, а закрывается захват только после terminal marker.
 
-Для управляемого context сценария 001 эту границу создаёт
-`ManagedContextTechnicalLogPublisher` из основного приложения. Он временно подключается
+Для всех управляемых contexts эту границу создают общий
+`ManagedScenarioApplicationLauncher` и `ManagedContextTechnicalLogPublisher` основного
+приложения. Launcher сохраняет пару `scenarioId/runId` за конкретным context до его
+закрытия. Publisher временно подключается
 к root logger перед `SpringApplicationBuilder.run()` и при `context.close()`, публикует
 маркеры `CHILD_CONTEXT_STARTING/STARTED/STOPPING/STOPPED` и отключается между фазами.
 Kafka runtime logger-ы исключены из этого пути, потому что их непрерывно захватывает
-сценарный appender; так одна исходная запись не дублируется двумя наблюдателями.
+сценарный appender 001; так одна исходная запись не дублируется двумя наблюдателями.
 
 ## Два интерфейса платформы
 

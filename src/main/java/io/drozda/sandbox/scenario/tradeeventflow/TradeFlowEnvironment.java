@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 
 import io.drozda.sandbox.mediator.ScenarioEnvironmentStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 import io.drozda.sandbox.scenario.tradeeventflow.app.TradeFlowScenarioApplication;
 import io.drozda.sandbox.scenario.tradeeventflow.app.TradeFlowScenarioCommandRequest;
 import io.drozda.sandbox.scenario.tradeeventflow.app.TradeFlowScenarioStatus;
@@ -19,11 +20,14 @@ import io.drozda.sandbox.scenario.tradeeventflow.app.TradeFlowScenarioStatus;
 public class TradeFlowEnvironment implements ScenarioEnvironment {
 
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
 
-    public TradeFlowEnvironment(RestClient.Builder restClientBuilder) {
+    public TradeFlowEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override
@@ -36,7 +40,8 @@ public class TradeFlowEnvironment implements ScenarioEnvironment {
         if (applicationContext == null) {
             String runId = UUID.randomUUID().toString();
             String groupId = "scenario-002-trade-flow-" + runId;
-            applicationContext = new SpringApplicationBuilder(TradeFlowScenarioApplication.class)
+            applicationContext = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(TradeFlowScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.trade-flow.enabled=true",
@@ -46,7 +51,7 @@ public class TradeFlowEnvironment implements ScenarioEnvironment {
                             "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.tradeeventflow.model",
                             "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.tradeeventflow.model.TradeFlowEvent",
                             "--app.kafka.topics.trade-flow=scenario-002-trade-events-" + runId
-                    );
+                    ));
             WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
             baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
         }
@@ -57,7 +62,7 @@ public class TradeFlowEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
         if (applicationContext != null) {
-            applicationContext.close();
+            managedApplications.close(applicationContext);
             applicationContext = null;
             baseUrl = null;
         }

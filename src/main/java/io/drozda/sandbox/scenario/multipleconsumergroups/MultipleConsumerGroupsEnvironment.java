@@ -14,15 +14,19 @@ import io.drozda.sandbox.scenario.multipleconsumergroups.app.MultipleConsumerGro
 import io.drozda.sandbox.scenario.multipleconsumergroups.app.MultipleConsumerGroupsScenarioApplication;
 import io.drozda.sandbox.scenario.multipleconsumergroups.app.MultipleConsumerGroupsScenarioStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 
 @Component
 public class MultipleConsumerGroupsEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext context;
     private volatile String baseUrl;
 
-    public MultipleConsumerGroupsEnvironment(RestClient.Builder restClientBuilder) {
+    public MultipleConsumerGroupsEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override public String scenarioId() { return "multiple-consumer-groups"; }
@@ -30,7 +34,8 @@ public class MultipleConsumerGroupsEnvironment implements ScenarioEnvironment {
     @Override public synchronized ScenarioEnvironmentStatus start() {
         if (context == null) {
             String runId = UUID.randomUUID().toString();
-            context = new SpringApplicationBuilder(MultipleConsumerGroupsScenarioApplication.class)
+            context = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(MultipleConsumerGroupsScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.multiple-consumer-groups.enabled=true",
@@ -41,14 +46,14 @@ public class MultipleConsumerGroupsEnvironment implements ScenarioEnvironment {
                             "--app.kafka.topics.multiple-groups=scenario-009-multiple-groups-" + runId,
                             "--app.kafka.groups.audit=scenario-009-audit-" + runId,
                             "--app.kafka.groups.notification=scenario-009-notification-" + runId
-                    );
+                    ));
             baseUrl = "http://localhost:" + ((WebServerApplicationContext) context).getWebServer().getPort();
         }
         return toStatus("STARTED", "Started isolated multiple-consumer-groups app.", fetchStatus());
     }
 
     @Override public synchronized ScenarioEnvironmentStatus stop() {
-        if (context != null) { context.close(); context = null; baseUrl = null; }
+        if (context != null) { managedApplications.close(context); context = null; baseUrl = null; }
         return stopped("Stopped isolated multiple-consumer-groups app.");
     }
 

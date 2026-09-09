@@ -14,15 +14,19 @@ import io.drozda.sandbox.scenario.orderingwithinonepartition.app.PartitionOrderi
 import io.drozda.sandbox.scenario.orderingwithinonepartition.app.PartitionOrderingScenarioApplication;
 import io.drozda.sandbox.scenario.orderingwithinonepartition.app.PartitionOrderingScenarioStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 
 @Component
 public class PartitionOrderingEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
 
-    public PartitionOrderingEnvironment(RestClient.Builder restClientBuilder) {
+    public PartitionOrderingEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override public String scenarioId() { return "partition-ordering"; }
@@ -31,7 +35,8 @@ public class PartitionOrderingEnvironment implements ScenarioEnvironment {
     public synchronized ScenarioEnvironmentStatus start() {
         if (applicationContext == null) {
             String runId = UUID.randomUUID().toString();
-            applicationContext = new SpringApplicationBuilder(PartitionOrderingScenarioApplication.class)
+            applicationContext = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(PartitionOrderingScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.partition-ordering.enabled=true",
@@ -41,7 +46,7 @@ public class PartitionOrderingEnvironment implements ScenarioEnvironment {
                             "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.orderingwithinonepartition.model",
                             "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.orderingwithinonepartition.model.OrderedOrderEvent",
                             "--app.kafka.topics.partition-ordering=scenario-005-partition-ordering-" + runId
-                    );
+                    ));
             baseUrl = "http://localhost:"
                     + ((WebServerApplicationContext) applicationContext).getWebServer().getPort();
         }
@@ -51,7 +56,7 @@ public class PartitionOrderingEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
         if (applicationContext != null) {
-            applicationContext.close();
+            managedApplications.close(applicationContext);
             applicationContext = null;
             baseUrl = null;
         }

@@ -15,15 +15,19 @@ import io.drozda.sandbox.scenario.messagekeypartitionselection.app.KeyStrategy;
 import io.drozda.sandbox.scenario.messagekeypartitionselection.app.KeyPartitioningScenarioApplication;
 import io.drozda.sandbox.scenario.messagekeypartitionselection.app.KeyPartitioningScenarioStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 
 @Component
 public class KeyPartitioningEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
 
-    public KeyPartitioningEnvironment(RestClient.Builder restClientBuilder) {
+    public KeyPartitioningEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override public String scenarioId() { return "key-partitioning"; }
@@ -32,7 +36,8 @@ public class KeyPartitioningEnvironment implements ScenarioEnvironment {
     public synchronized ScenarioEnvironmentStatus start() {
         if (applicationContext == null) {
             String runId = UUID.randomUUID().toString();
-            applicationContext = new SpringApplicationBuilder(KeyPartitioningScenarioApplication.class)
+            applicationContext = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(KeyPartitioningScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.key-partitioning.enabled=true",
@@ -42,7 +47,7 @@ public class KeyPartitioningEnvironment implements ScenarioEnvironment {
                             "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.messagekeypartitionselection.model",
                             "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.messagekeypartitionselection.model.KeyedOrderEvent",
                             "--app.kafka.topics.key-partitioning=scenario-004-key-partitioning-" + runId
-                    );
+                    ));
             baseUrl = "http://localhost:" + ((WebServerApplicationContext) applicationContext).getWebServer().getPort();
         }
         return environmentStatus("STARTED", "Started isolated key-partitioning app.", fetchStatus());
@@ -51,7 +56,7 @@ public class KeyPartitioningEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
         if (applicationContext != null) {
-            applicationContext.close();
+            managedApplications.close(applicationContext);
             applicationContext = null;
             baseUrl = null;
         }

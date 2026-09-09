@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 import io.drozda.sandbox.scenario.spi.ScenarioStarter;
 import io.drozda.sandbox.visualization.ActiveScenarioRuntimeState;
 
@@ -14,10 +15,13 @@ public class ScenarioMediatorService {
 
     private final List<ScenarioStarter> scenarioStarters;
     private final List<ScenarioEnvironment> scenarioEnvironments;
+    private final ManagedScenarioApplicationLauncher managedApplications;
 
-    public ScenarioMediatorService(List<ScenarioStarter> scenarioStarters, List<ScenarioEnvironment> scenarioEnvironments) {
+    public ScenarioMediatorService(List<ScenarioStarter> scenarioStarters, List<ScenarioEnvironment> scenarioEnvironments,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.scenarioStarters = scenarioStarters;
         this.scenarioEnvironments = scenarioEnvironments;
+        this.managedApplications = managedApplications;
     }
 
     public List<ScenarioCommand> commandsFor(String scenarioId) {
@@ -51,8 +55,13 @@ public class ScenarioMediatorService {
             Map<String, String> parameters
     ) {
         Map<String, String> effectiveParameters = parameters != null ? parameters : Map.of();
-        environmentFor(scenarioId).start(effectiveParameters);
-        return starterFor(scenarioId).execute(commandId, invocationName, effectiveParameters);
+        return managedApplications.withinRun(
+                scenarioId,
+                effectiveParameters.get("technicalLogRunId"),
+                () -> {
+                    environmentFor(scenarioId).start(effectiveParameters);
+                    return starterFor(scenarioId).execute(commandId, invocationName, effectiveParameters);
+                });
     }
 
     public ActiveScenarioRuntimeState runDefault(String scenarioId, String invocationName) {

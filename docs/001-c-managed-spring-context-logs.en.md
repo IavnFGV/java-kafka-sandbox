@@ -20,8 +20,9 @@ creation and may also miss its final destruction.
 
 ## The external observer
 
-`ManagedContextTechnicalLogPublisher` lives in the platform context. Before
-`SpringApplicationBuilder.run()`, the environment associates capture with a
+`ManagedContextTechnicalLogPublisher` lives in the platform context. Every scenario
+environment starts applications through `ManagedScenarioApplicationLauncher`. Before
+`SpringApplicationBuilder.run()`, the launcher associates capture with a
 `scenarioId` and `runId`, attaches a temporary root Logback appender, and records
 `CHILD_CONTEXT_STARTING`.
 
@@ -32,6 +33,7 @@ logs cannot leak into the scenario.
 
 Shutdown is symmetrical:
 `CHILD_CONTEXT_STOPPING → context.close() → CHILD_CONTEXT_STOPPED`.
+An exception during close produces a red `CHILD_CONTEXT_STOP_FAILED` marker.
 
 Kafka listener runtime events remain the responsibility of
 `SystemReadyKafkaLogCapture`. The external observer excludes those logger categories
@@ -43,3 +45,14 @@ The lifecycle marker proves Spring startup, probe markers prove local bean wirin
 and partition assignment proves consumer connectivity. None proves publication of a
 business record; `KafkaTemplate.send()`, broker acknowledgement, partition, and offset
 remain the subject of scenario 002.
+
+The mediator establishes the scenario ID and browser `technicalLogRunId` around the
+whole command. The launcher propagates that correlation to every context, including a
+replacement context created inside an experiment, and retains it until `close()` so
+shutdown is appended to the correct run. A direct environment start outside a command
+receives a generated run ID.
+
+Launcher-based lifecycle observation now applies to every existing environment.
+Scenario-specific interpretation of Kafka runtime events currently exists only for
+scenario 001; all other scenarios already expose Spring startup and shutdown, while
+their domain Kafka markers remain incremental scenario work.

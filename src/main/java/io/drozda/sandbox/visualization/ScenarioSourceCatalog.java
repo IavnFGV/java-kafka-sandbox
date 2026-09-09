@@ -22,7 +22,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/tradeeventflow/app/TradeFlowScenarioApplication.java", 24,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("TradeFlowEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/tradeeventflow/TradeFlowEnvironment.java", 35,
+                                "src/main/java/io/drozda/sandbox/scenario/tradeeventflow/TradeFlowEnvironment.java", 43,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "publisher" -> List.of(
@@ -73,7 +73,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/topicpartitionoffsetbasics/app/TopicPartitionOffsetsScenarioApplication.java", 24,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("TopicPartitionOffsetsEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/topicpartitionoffsetbasics/TopicPartitionOffsetsEnvironment.java", 35,
+                                "src/main/java/io/drozda/sandbox/scenario/topicpartitionoffsetbasics/TopicPartitionOffsetsEnvironment.java", 43,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0", "partition-1" -> List.of(
@@ -119,7 +119,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/messagekeypartitionselection/app/KeyPartitioningScenarioApplication.java", 23,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("KeyPartitioningEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/messagekeypartitionselection/KeyPartitioningEnvironment.java", 32,
+                                "src/main/java/io/drozda/sandbox/scenario/messagekeypartitionselection/KeyPartitioningEnvironment.java", 39,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0", "partition-1", "partition-2" -> List.of(
@@ -165,7 +165,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/orderingwithinonepartition/app/PartitionOrderingScenarioApplication.java", 23,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("PartitionOrderingEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/orderingwithinonepartition/PartitionOrderingEnvironment.java", 31,
+                                "src/main/java/io/drozda/sandbox/scenario/orderingwithinonepartition/PartitionOrderingEnvironment.java", 38,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0", "partition-1", "partition-2" -> List.of(
@@ -222,7 +222,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/parallelorderswithoutglobalordering/app/GlobalOrderingScenarioApplication.java", 23,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("GlobalOrderingEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/parallelorderswithoutglobalordering/GlobalOrderingEnvironment.java", 32,
+                                "src/main/java/io/drozda/sandbox/scenario/parallelorderswithoutglobalordering/GlobalOrderingEnvironment.java", 39,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0", "partition-1" -> List.of(
@@ -279,7 +279,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/onepartitiontwoconsumersonegroup/app/SinglePartitionGroupScenarioApplication.java", 25,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("SinglePartitionGroupEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/onepartitiontwoconsumersonegroup/SinglePartitionGroupEnvironment.java", 31,
+                                "src/main/java/io/drozda/sandbox/scenario/onepartitiontwoconsumersonegroup/SinglePartitionGroupEnvironment.java", 38,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "single-partition" -> List.of(
@@ -295,7 +295,7 @@ final class ScenarioSourceCatalog {
                 );
                 case "group-box" -> List.of(
                         new ScenarioSourceReference("SinglePartitionGroupEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/onepartitiontwoconsumersonegroup/SinglePartitionGroupEnvironment.java", 31,
+                                "src/main/java/io/drozda/sandbox/scenario/onepartitiontwoconsumersonegroup/SinglePartitionGroupEnvironment.java", 38,
                                 "Configure the isolated application, topic names, and consumer groups."),
                         new ScenarioSourceReference("ConsumerGroupMemberA",
                                 "src/main/java/io/drozda/sandbox/scenario/onepartitiontwoconsumersonegroup/consumer/ConsumerGroupMemberA.java", 24,
@@ -353,7 +353,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/twopartitionstwoconsumersonegroup/app/ParallelGroupScenarioApplication.java", 23,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("ParallelGroupEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/twopartitionstwoconsumersonegroup/ParallelGroupEnvironment.java", 27,
+                                "src/main/java/io/drozda/sandbox/scenario/twopartitionstwoconsumersonegroup/ParallelGroupEnvironment.java", 36,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0", "partition-1" -> List.of(
@@ -369,7 +369,7 @@ final class ScenarioSourceCatalog {
                 );
                 case "group-box" -> List.of(
                         new ScenarioSourceReference("ParallelGroupEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/twopartitionstwoconsumersonegroup/ParallelGroupEnvironment.java", 27,
+                                "src/main/java/io/drozda/sandbox/scenario/twopartitionstwoconsumersonegroup/ParallelGroupEnvironment.java", 36,
                                 "Configure the isolated application, topic names, and consumer groups."),
                         new ScenarioSourceReference("ParallelGroupConsumerA",
                                 "src/main/java/io/drozda/sandbox/scenario/twopartitionstwoconsumersonegroup/consumer/ParallelGroupConsumerA.java", 20,
@@ -421,7 +421,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/app/EarliestVsLatestScenarioApplication.java", 24,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("EarliestVsLatestEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/EarliestVsLatestEnvironment.java", 25,
+                                "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/EarliestVsLatestEnvironment.java", 34,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0" -> List.of(
@@ -443,7 +443,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/app/OffsetResetConsumerControl.java", 9,
                                 "Start or stop individual listener containers."),
                         new ScenarioSourceReference("EarliestVsLatestEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/EarliestVsLatestEnvironment.java", 25,
+                                "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/EarliestVsLatestEnvironment.java", 34,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "latest-group", "latest-consumer" -> List.of(
@@ -454,7 +454,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/app/OffsetResetConsumerControl.java", 9,
                                 "Start or stop individual listener containers."),
                         new ScenarioSourceReference("EarliestVsLatestEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/EarliestVsLatestEnvironment.java", 25,
+                                "src/main/java/io/drozda/sandbox/scenario/earliestvslatest/EarliestVsLatestEnvironment.java", 34,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "observer" -> List.of(
@@ -484,7 +484,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/rebalancewhensecondconsumerjoins/app/RebalanceScenarioApplication.java", 22,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("RebalanceOnJoinEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/rebalancewhensecondconsumerjoins/RebalanceOnJoinEnvironment.java", 19,
+                                "src/main/java/io/drozda/sandbox/scenario/rebalancewhensecondconsumerjoins/RebalanceOnJoinEnvironment.java", 21,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0", "partition-1" -> List.of(
@@ -500,7 +500,7 @@ final class ScenarioSourceCatalog {
                 );
                 case "group-box" -> List.of(
                         new ScenarioSourceReference("RebalanceOnJoinEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/rebalancewhensecondconsumerjoins/RebalanceOnJoinEnvironment.java", 19,
+                                "src/main/java/io/drozda/sandbox/scenario/rebalancewhensecondconsumerjoins/RebalanceOnJoinEnvironment.java", 21,
                                 "Configure the isolated application, topic names, and consumer groups."),
                         new ScenarioSourceReference("RebalanceConsumerA",
                                 "src/main/java/io/drozda/sandbox/scenario/rebalancewhensecondconsumerjoins/consumer/RebalanceConsumerA.java", 17,
@@ -558,7 +558,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/app/MultipleConsumerGroupsScenarioApplication.java", 23,
                                 "Declare the topic topology and scenario beans."),
                         new ScenarioSourceReference("MultipleConsumerGroupsEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/MultipleConsumerGroupsEnvironment.java", 30,
+                                "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/MultipleConsumerGroupsEnvironment.java", 37,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "partition-0" -> List.of(
@@ -580,7 +580,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/app/MultipleConsumerGroupsTracker.java", 27,
                                 "Correlate received records with the current experiment."),
                         new ScenarioSourceReference("MultipleConsumerGroupsEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/MultipleConsumerGroupsEnvironment.java", 30,
+                                "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/MultipleConsumerGroupsEnvironment.java", 37,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "notification-group", "notification-consumer" -> List.of(
@@ -591,7 +591,7 @@ final class ScenarioSourceCatalog {
                                 "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/app/MultipleConsumerGroupsTracker.java", 27,
                                 "Correlate received records with the current experiment."),
                         new ScenarioSourceReference("MultipleConsumerGroupsEnvironment",
-                                "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/MultipleConsumerGroupsEnvironment.java", 30,
+                                "src/main/java/io/drozda/sandbox/scenario/multipleconsumergroups/MultipleConsumerGroupsEnvironment.java", 37,
                                 "Configure the isolated application, topic names, and consumer groups.")
                 );
                 case "observer" -> List.of(

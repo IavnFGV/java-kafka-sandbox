@@ -14,20 +14,27 @@ import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
 import io.drozda.sandbox.scenario.twopartitionstwoconsumersonegroup.app.ParallelGroupCommandRequest;
 import io.drozda.sandbox.scenario.twopartitionstwoconsumersonegroup.app.ParallelGroupScenarioApplication;
 import io.drozda.sandbox.scenario.twopartitionstwoconsumersonegroup.app.ParallelGroupScenarioStatus;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 
 @Component
 public class ParallelGroupEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext context;
     private volatile String baseUrl;
 
-    public ParallelGroupEnvironment(RestClient.Builder restClientBuilder) { this.restClientBuilder = restClientBuilder; }
+    public ParallelGroupEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
+        this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
+    }
     @Override public String scenarioId() { return "consumer-group-two-partitions"; }
 
     @Override public synchronized ScenarioEnvironmentStatus start() {
         if (context == null) {
             String runId = UUID.randomUUID().toString();
-            context = new SpringApplicationBuilder(ParallelGroupScenarioApplication.class)
+            context = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(ParallelGroupScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.parallel-group.enabled=true",
@@ -37,14 +44,14 @@ public class ParallelGroupEnvironment implements ScenarioEnvironment {
                             "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.twopartitionstwoconsumersonegroup.model.ParallelGroupEvent",
                             "--app.kafka.topics.parallel-group=scenario-008-parallel-group-" + runId,
                             "--app.kafka.groups.parallel-group=scenario-008-group-" + runId
-                    );
+                    ));
             baseUrl = "http://localhost:" + ((WebServerApplicationContext) context).getWebServer().getPort();
         }
         return toStatus("STARTED", "Started isolated two-partition group app.", fetchStatus());
     }
 
     @Override public synchronized ScenarioEnvironmentStatus stop() {
-        if (context != null) { context.close(); context = null; baseUrl = null; }
+        if (context != null) { managedApplications.close(context); context = null; baseUrl = null; }
         return stopped("Stopped isolated two-partition group app.");
     }
 

@@ -15,15 +15,19 @@ import io.drozda.sandbox.scenario.parallelorderswithoutglobalordering.app.Global
 import io.drozda.sandbox.scenario.parallelorderswithoutglobalordering.app.GlobalOrderingScenarioApplication;
 import io.drozda.sandbox.scenario.parallelorderswithoutglobalordering.app.GlobalOrderingScenarioStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 
 @Component
 public class GlobalOrderingEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
 
-    public GlobalOrderingEnvironment(RestClient.Builder restClientBuilder) {
+    public GlobalOrderingEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override public String scenarioId() { return "global-ordering"; }
@@ -32,7 +36,8 @@ public class GlobalOrderingEnvironment implements ScenarioEnvironment {
     public synchronized ScenarioEnvironmentStatus start() {
         if (applicationContext == null) {
             String runId = UUID.randomUUID().toString();
-            applicationContext = new SpringApplicationBuilder(GlobalOrderingScenarioApplication.class)
+            applicationContext = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(GlobalOrderingScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.global-ordering.enabled=true",
@@ -44,7 +49,7 @@ public class GlobalOrderingEnvironment implements ScenarioEnvironment {
                             "--app.kafka.topics.global-ordering-parallel=scenario-006-parallel-" + runId,
                             "--app.kafka.groups.global-ordering-single=scenario-006-single-group-" + runId,
                             "--app.kafka.groups.global-ordering-parallel=scenario-006-parallel-group-" + runId
-                    );
+                    ));
             baseUrl = "http://localhost:"
                     + ((WebServerApplicationContext) applicationContext).getWebServer().getPort();
         }
@@ -54,7 +59,7 @@ public class GlobalOrderingEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
         if (applicationContext != null) {
-            applicationContext.close();
+            managedApplications.close(applicationContext);
             applicationContext = null;
             baseUrl = null;
         }
