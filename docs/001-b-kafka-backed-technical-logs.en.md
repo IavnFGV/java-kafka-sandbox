@@ -39,6 +39,8 @@ filter keeps the view focused.
 reads the selected run's history from Kafka again. It also discards a response that
 may have been requested before the click, preventing an old cursor from overwriting
 the reset.
+Auto-scroll runs only when Kafka returns new events. Empty polls and level-filter
+changes do not reset the user's current reading position.
 
 For an unavailable broker, the platform counts connection failures. After the tenth
 failure, it publishes an explicit limit event and closes the child Spring context;
