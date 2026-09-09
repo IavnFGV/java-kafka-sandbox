@@ -109,11 +109,13 @@ therefore insufficient: it can capture the main application or a neighboring exp
 The capture boundary must exist before child-context startup, correlation metadata must
 reach listener/executor threads, and capture ends only after the terminal marker.
 
-For scenario 001, `ManagedContextTechnicalLogPublisher` in the platform application
-creates this boundary. It temporarily attaches to the root logger before
+For every managed context, the shared `ManagedScenarioApplicationLauncher` and the
+platform's `ManagedContextTechnicalLogPublisher` create this boundary. The launcher
+retains each context's `scenarioId/runId` pair until close. The publisher temporarily
+attaches to the root logger before
 `SpringApplicationBuilder.run()` and during `context.close()`, publishes
 `CHILD_CONTEXT_STARTING/STARTED/STOPPING/STOPPED`, and detaches between phases. Kafka
-runtime loggers are excluded from this path because the scenario appender captures them
+runtime loggers are excluded from this path because scenario 001's appender captures them
 continuously; this prevents two observers from duplicating one source record.
 
 ## The platform's two interfaces

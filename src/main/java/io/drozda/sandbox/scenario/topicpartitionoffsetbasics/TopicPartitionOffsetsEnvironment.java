@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 
 import io.drozda.sandbox.mediator.ScenarioEnvironmentStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 import io.drozda.sandbox.scenario.topicpartitionoffsetbasics.app.TopicPartitionOffsetsCommandRequest;
 import io.drozda.sandbox.scenario.topicpartitionoffsetbasics.app.TopicPartitionOffsetsScenarioApplication;
 import io.drozda.sandbox.scenario.topicpartitionoffsetbasics.app.TopicPartitionOffsetsScenarioStatus;
@@ -19,11 +20,14 @@ import io.drozda.sandbox.scenario.topicpartitionoffsetbasics.app.TopicPartitionO
 public class TopicPartitionOffsetsEnvironment implements ScenarioEnvironment {
 
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
 
-    public TopicPartitionOffsetsEnvironment(RestClient.Builder restClientBuilder) {
+    public TopicPartitionOffsetsEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override
@@ -36,7 +40,8 @@ public class TopicPartitionOffsetsEnvironment implements ScenarioEnvironment {
         if (applicationContext == null) {
             String runId = UUID.randomUUID().toString();
             String groupId = "scenario-003-partition-offsets-" + runId;
-            applicationContext = new SpringApplicationBuilder(TopicPartitionOffsetsScenarioApplication.class)
+            applicationContext = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(TopicPartitionOffsetsScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.topic-partition-offsets.enabled=true",
@@ -46,7 +51,7 @@ public class TopicPartitionOffsetsEnvironment implements ScenarioEnvironment {
                             "--spring.kafka.consumer.properties.spring.json.trusted.packages=io.drozda.sandbox.scenario.topicpartitionoffsetbasics.model",
                             "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.topicpartitionoffsetbasics.model.PartitionedEvent",
                             "--app.kafka.topics.partition-offsets=scenario-003-partition-offsets-" + runId
-                    );
+                    ));
             WebServerApplicationContext webContext = (WebServerApplicationContext) applicationContext;
             baseUrl = "http://localhost:" + webContext.getWebServer().getPort();
         }
@@ -57,7 +62,7 @@ public class TopicPartitionOffsetsEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
         if (applicationContext != null) {
-            applicationContext.close();
+            managedApplications.close(applicationContext);
             applicationContext = null;
             baseUrl = null;
         }

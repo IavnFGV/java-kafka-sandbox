@@ -2,22 +2,35 @@ package io.drozda.sandbox.mediator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
 import io.drozda.sandbox.scenario.spi.ScenarioStarter;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 import io.drozda.sandbox.visualization.ActiveScenarioRuntimeState;
 
 class ScenarioMediatorServiceTest {
 
     private final TestScenarioEnvironment environment = new TestScenarioEnvironment();
     private final TestScenarioStarter starter = new TestScenarioStarter();
-    private final ScenarioMediatorService mediatorService =
-            new ScenarioMediatorService(List.of(starter), List.of(environment));
+    private final ManagedScenarioApplicationLauncher managedApplications =
+            mock(ManagedScenarioApplicationLauncher.class);
+    private final ScenarioMediatorService mediatorService;
+
+    ScenarioMediatorServiceTest() {
+        when(managedApplications.withinRun(any(), any(), any())).thenAnswer(invocation ->
+                ((Supplier<?>) invocation.getArgument(2)).get());
+        mediatorService = new ScenarioMediatorService(
+                List.of(starter), List.of(environment), managedApplications);
+    }
 
     @Test
     void shouldExposeScenarioCommands() {

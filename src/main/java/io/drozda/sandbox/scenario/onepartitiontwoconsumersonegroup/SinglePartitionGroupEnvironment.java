@@ -14,15 +14,19 @@ import io.drozda.sandbox.scenario.onepartitiontwoconsumersonegroup.app.SinglePar
 import io.drozda.sandbox.scenario.onepartitiontwoconsumersonegroup.app.SinglePartitionGroupScenarioApplication;
 import io.drozda.sandbox.scenario.onepartitiontwoconsumersonegroup.app.SinglePartitionGroupScenarioStatus;
 import io.drozda.sandbox.scenario.spi.ScenarioEnvironment;
+import io.drozda.sandbox.scenario.spi.ManagedScenarioApplicationLauncher;
 
 @Component
 public class SinglePartitionGroupEnvironment implements ScenarioEnvironment {
     private final RestClient.Builder restClientBuilder;
+    private final ManagedScenarioApplicationLauncher managedApplications;
     private volatile ConfigurableApplicationContext applicationContext;
     private volatile String baseUrl;
 
-    public SinglePartitionGroupEnvironment(RestClient.Builder restClientBuilder) {
+    public SinglePartitionGroupEnvironment(RestClient.Builder restClientBuilder,
+            ManagedScenarioApplicationLauncher managedApplications) {
         this.restClientBuilder = restClientBuilder;
+        this.managedApplications = managedApplications;
     }
 
     @Override public String scenarioId() { return "consumer-group-single-partition"; }
@@ -31,7 +35,8 @@ public class SinglePartitionGroupEnvironment implements ScenarioEnvironment {
     public synchronized ScenarioEnvironmentStatus start() {
         if (applicationContext == null) {
             String runId = UUID.randomUUID().toString();
-            applicationContext = new SpringApplicationBuilder(SinglePartitionGroupScenarioApplication.class)
+            applicationContext = managedApplications.start(scenarioId(),
+                    () -> new SpringApplicationBuilder(SinglePartitionGroupScenarioApplication.class)
                     .web(WebApplicationType.SERVLET)
                     .run(
                             "--scenario.single-partition-group.enabled=true",
@@ -41,7 +46,7 @@ public class SinglePartitionGroupEnvironment implements ScenarioEnvironment {
                             "--spring.kafka.consumer.properties.spring.json.value.default.type=io.drozda.sandbox.scenario.onepartitiontwoconsumersonegroup.model.GroupWorkEvent",
                             "--app.kafka.topics.single-partition-group=scenario-007-single-partition-" + runId,
                             "--app.kafka.groups.single-partition-group=scenario-007-group-" + runId
-                    );
+                    ));
             baseUrl = "http://localhost:"
                     + ((WebServerApplicationContext) applicationContext).getWebServer().getPort();
         }
@@ -51,7 +56,7 @@ public class SinglePartitionGroupEnvironment implements ScenarioEnvironment {
     @Override
     public synchronized ScenarioEnvironmentStatus stop() {
         if (applicationContext != null) {
-            applicationContext.close();
+            managedApplications.close(applicationContext);
             applicationContext = null;
             baseUrl = null;
         }

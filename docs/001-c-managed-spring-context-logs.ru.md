@@ -20,8 +20,10 @@ context и сам appender. Поэтому ранние сообщения `Star
 
 ## Внешний наблюдатель
 
-`ManagedContextTechnicalLogPublisher` живёт в основном context платформы. Перед
-`SpringApplicationBuilder.run()` environment выполняет три действия:
+`ManagedContextTechnicalLogPublisher` живёт в основном context платформы. Все
+scenario environments запускают приложения через общий
+`ManagedScenarioApplicationLauncher`. Перед `SpringApplicationBuilder.run()` launcher
+выполняет три действия:
 
 1. связывает наблюдение с `scenarioId` и `runId`;
 2. подключает временный appender к корневому Logback logger;
@@ -36,7 +38,8 @@ context и сам appender. Поэтому ранние сообщения `Star
 При остановке выполняется симметричная последовательность:
 `CHILD_CONTEXT_STOPPING → context.close() → CHILD_CONTEXT_STOPPED`. Последний маркер
 зелёный и означает, что Spring завершил закрытие listener container, web server и
-бинов управляемого приложения.
+бинов управляемого приложения. Исключение при закрытии формирует красный
+`CHILD_CONTEXT_STOP_FAILED`.
 
 ```mermaid
 sequenceDiagram
@@ -71,6 +74,18 @@ Kafka runtime-события listener — подписка, поиск coordinat
 
 Отдельно исключены сообщения технических producer-ов. Иначе отправка строки лога в
 Kafka могла бы породить новый producer log, тот — ещё одну отправку, и так далее.
+
+Mediator устанавливает `scenarioId` и браузерный `technicalLogRunId` один раз вокруг
+всей команды. Launcher переносит эту correlation на каждый context, даже если starter
+закрывает первое приложение и создаёт новое внутри того же опыта. Соответствие context
+и run ID хранится до `close()`, поэтому shutdown всегда дописывается в историю именно
+того запуска, которому принадлежало приложение. Прямой ручной `environment/start`
+без команды получает автоматически созданный run ID.
+
+Lifecycle-наблюдение через launcher применяется ко всем существующим environments.
+Специализированная расшифровка Kafka runtime-событий пока есть только у сценария 001;
+остальные сценарии уже показывают Spring startup/shutdown, а их предметные Kafka-маркеры
+нужно добавлять отдельно по мере разработки.
 
 ## Что доказывают события
 
