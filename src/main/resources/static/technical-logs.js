@@ -27,7 +27,7 @@ document.getElementById("clear-view").addEventListener("click", () => {
   connectionState.textContent = "Replaying from the beginning…";
   render();
 });
-levelFilter.addEventListener("change", render);
+levelFilter.addEventListener("change", () => render());
 
 function poll() {
   const generation = replayGeneration;
@@ -44,9 +44,10 @@ function poll() {
         return;
       }
       afterOffset = batch.nextOffset;
-      events.push(...batch.events);
+      const hasNewEvents = batch.events.length > 0;
+      if (hasNewEvents) events.push(...batch.events);
       connectionState.textContent = `Kafka connected · offset ${afterOffset}`;
-      render();
+      if (hasNewEvents) render(true);
       window.setTimeout(poll, 350);
     })
     .catch(() => {
@@ -59,7 +60,7 @@ function poll() {
     });
 }
 
-function render() {
+function render(scrollForNewEvents = false) {
   const selectedLevel = levelFilter.value;
   const visible = events.filter((event) => selectedLevel === "ALL" || event.level === selectedLevel);
   if (visible.length === 0) {
@@ -74,7 +75,7 @@ function render() {
       <span class="technical-log-message">${escapeHtml(event.message)}</span>
       ${event.explanation ? `<strong class="technical-log-explanation">What it means: ${escapeHtml(event.explanation)}</strong>` : ""}
     </article>`).join("");
-  if (autoScroll.checked) stream.scrollTop = stream.scrollHeight;
+  if (scrollForNewEvents && autoScroll.checked) stream.scrollTop = stream.scrollHeight;
 }
 
 function escapeHtml(value) {
