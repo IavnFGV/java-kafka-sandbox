@@ -1,0 +1,117 @@
+<h2>Apache Kafka: первый запуск и немного магии Spring</h2>
+
+<p>
+  Далее мы будем работать с приложением Spring Boot. В первом сценарии настроим
+  publisher и subscriber, познакомимся с платформой визуализации и проверим
+  минимальную Kafka-конфигурацию. Отправлять и принимать сообщения пока не будем —
+  это тема следующей статьи.
+</p>
+
+<h3>Запуск проекта</h3>
+
+<p>Клонируем репозиторий:</p>
+
+<pre><code>git clone https://github.com/IavnFGV/java-kafka-sandbox.git
+cd java-kafka-sandbox</code></pre>
+
+<p>
+  Я работаю в Windows через WSL, поэтому некоторые детали запуска могут отличаться.
+  Актуальные инструкции находятся в корневом <code>README.md</code>.
+</p>
+
+<p>
+  Открываем проект в dev container. Java, Gradle и остальные необходимые инструменты
+  должны установиться автоматически. Саму Kafka запускаем в Docker на хостовой
+  системе — в моём случае в WSL:
+</p>
+
+<pre><code>docker compose up -d kafka
+docker compose logs -f kafka</code></pre>
+
+<p>
+  Когда broker запустится, выходим из просмотра логов через <code>Ctrl+C</code>.
+  Kafka при этом продолжит работать.
+</p>
+
+<p>В терминале dev container запускаем платформу:</p>
+
+<pre><code>./gradlew bootRun</code></pre>
+
+<p>
+  После этого открываем
+  <a href="http://localhost:8080" target="_blank" rel="noopener">http://localhost:8080</a>.
+</p>
+
+<!-- СКРИНШОТ 1: главная страница платформы со сценарием 001 и переключателями -->
+
+<h3>Сценарий 001: System Ready</h3>
+
+<p>Выбираем первый сценарий, оставляем основные настройки и нажимаем <b>Play</b>:</p>
+
+<pre><code>autoStartup = true
+Kafka broker = Available</code></pre>
+
+<p>
+  Платформа создаёт отдельный управляемый Spring Boot context. Внутри него Spring
+  создаёт <code>TradeEventPublisher</code>, <code>TradeEventListener</code> и
+  <code>KafkaTemplate</code>, а затем связывает их зависимости.
+</p>
+
+<p>
+  Но создание бинов ещё не доказывает, что Kafka доступна. Настоящее сетевое
+  взаимодействие начинается после запуска Kafka listener container.
+</p>
+
+<!-- СКРИНШОТ 2: результат выполнения сценария на основной схеме -->
+
+<p>
+  Поскольку <code>autoStartup=true</code>, listener запускается автоматически.
+  В техническом логе появляется последовательность:
+</p>
+
+<pre><code>Subscribed to topic
+Discovered group coordinator
+Successfully joined group
+Successfully synced group
+partitions assigned</code></pre>
+
+<p>
+  Это реальные признаки взаимодействия с Kafka: consumer подписался на topic,
+  нашёл coordinator, вступил в consumer group и получил partitions.
+</p>
+
+<!-- СКРИНШОТ 3: Technical Logs со строками subscribe, join и partitions assigned -->
+
+<p>
+  Publisher ведёт себя иначе. У него нет настройки <code>autoStartup</code>, потому что
+  это обычный Spring-бин. Пока мы не вызвали <code>KafkaTemplate.send()</code>, он ничего
+  не отправляет. Поэтому здесь мы подтверждаем только создание publisher и внедрение
+  <code>KafkaTemplate</code>.
+</p>
+
+<h3>Что показывает Technical Logs</h3>
+
+<p>
+  Кнопка <b>Technical logs</b> открывает отдельную страницу с журналом текущего запуска.
+  Там виден не только Kafka client lifecycle, но и запуск внутреннего приложения:
+</p>
+
+<pre><code>CHILD_CONTEXT_STARTING
+Starting application
+Refreshing ApplicationContext
+Tomcat started
+CHILD_CONTEXT_STARTED</code></pre>
+
+<p>
+  Важные события выделены и дополнены короткими пояснениями. Сам журнал хранится в
+  техническом Kafka topic, поэтому его можно повторно прочитать по offset.
+</p>
+
+<!-- СКРИНШОТ 4: начало Technical Logs с запуском дочернего Spring context -->
+
+<p>
+  На этом первый эксперимент закончен. Желающие могут переключить
+  <code>autoStartup</code>, сделать Kafka недоступной и сравнить поведение. А в следующем
+  сценарии мы наконец отправим настоящее сообщение, получим подтверждение broker и
+  увидим его partition и offset.
+</p>
