@@ -1,0 +1,79 @@
+id: calm-deploy
+order: 8
+title: Выкатка останавливает всех
+backlog: [41]
+replaces: consumer-group-rebalance-join
+problem: |
+  Каждый раз, когда добавляют экземпляр, график обработки проваливается до нуля. Работают четыре раздела, половина из них никуда не переезжает,
+  но замирают все четыре.
+task: Добавь второй экземпляр так, чтобы первый отпустил только те разделы, которые действительно уезжают.
+world:
+  topics: [{id: orders, partitions: 4}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: worker-1, title: Обработчик 1, group: workers, topics: [orders], config: {partition.assignment.strategy: org.apache.kafka.clients.consumer.RangeAssignor}}
+    - {id: worker-2, title: Обработчик 2, group: workers, topics: [orders], config: {partition.assignment.strategy: org.apache.kafka.clients.consumer.RangeAssignor}}
+  setup: [{consumer.start: {consumer: worker-1}}]
+prediction:
+  question: "У первого обработчика 4 раздела, приходит второй. Сколько разделов первый отпустит при обычной стратегии range?"
+  options:
+    - {value: two, label: "Два, ровно те, что уедут"}
+    - {value: four, label: "Все четыре, потом получит два обратно"}
+  answer: four
+  after: [{metric: action.used, of: scale, min: 1}]
+  why: Обычные стратегии сначала отбирают всё у всех и только потом делят. На это время группа замирает.
+actions:
+  - id: strategy
+    label: Выбрать стратегию распределения
+    why: "partition.assignment.strategy у всех участников группы. Работающий экземпляр перезапустится. Чем стратегии отличаются, видно в журнале: ищи «отдал разделы»."
+    ask:
+      - param: assignor
+        label: Стратегия
+        options:
+          - {value: org.apache.kafka.clients.consumer.RangeAssignor, label: "RangeAssignor"}
+          - {value: org.apache.kafka.clients.consumer.CooperativeStickyAssignor, label: "CooperativeStickyAssignor"}
+    run:
+      - consumer.config: {consumer: worker-1, config: {partition.assignment.strategy: "${assignor}"}}
+      - consumer.config: {consumer: worker-2, config: {partition.assignment.strategy: "${assignor}"}}
+  - id: scale
+    label: Запустить второй экземпляр
+    why: В группе новый участник, разделы делятся заново.
+    run: [{consumer.start: {consumer: worker-2}}]
+  - id: shrink
+    label: Остановить второй экземпляр
+    why: Разделы вернутся первому.
+    run: [{consumer.stop: {consumer: worker-2}}]
+  - id: sale
+    label: Пустить 8 заказов
+    why: Проверка, что после переезда всё читается.
+    run: [{send: {producer: shop, topic: orders, sync: false, events: ["order-1 CREATED", "order-2 CREATED", "order-3 CREATED", "order-4 CREATED", "order-5 CREATED", "order-6 CREATED", "order-7 CREATED", "order-8 CREATED"]}}]
+goals:
+  - {id: balanced, text: "У каждого обработчика по два раздела", check: [{metric: consumer.partitions, of: worker-1, eq: 2}, {metric: consumer.partitions, of: worker-2, eq: 2}]}
+  - {id: gentle, text: "Первый обработчик отпустил не больше двух разделов", check: [{metric: consumer.running, of: worker-2, eq: 1}, {metric: consumer.revoked, of: worker-1, max: 2}]}
+  - {id: works, text: "Все заказы обработаны", check: [{metric: group.processed, of: workers, min: 8}, {metric: group.unprocessed, of: workers, topic: orders, eq: 0}]}
+hints:
+  - when: [{metric: consumer.revoked, of: worker-1, min: 3}]
+    ask: "Найди в журнале строку «отдал разделы». Сколько их там и сколько вернулось?"
+    missing: Первый обработчик уже отпускал всё. Это не исправить задним числом.
+    show: "Начни заново. Стратегию меняют до запуска второго экземпляра."
+  - when: [{metric: action.used, of: strategy, eq: 0}]
+    ask: Кто решает, какие разделы двигать, когда группа меняется?
+    missing: "Сейчас у группы стратегия range. Запусти второй экземпляр и посмотри, что она сделает, или сразу смени её."
+    show: Выбери cooperative-sticky, потом запускай второй экземпляр.
+  - ask: Распределение изменилось. Что ещё должно остаться верным после переезда?
+    missing: Нужны второй экземпляр и заказы, чтобы проверить чтение.
+    show: "Стратегия cooperative-sticky, второй экземпляр, 8 заказов."
+solution: [{action: strategy, with: {assignor: org.apache.kafka.clients.consumer.CooperativeStickyAssignor}}, {action: scale}, {action: sale}]
+traps:
+  - {why: "Стратегия range отбирает все разделы", moves: [{action: scale}, {action: sale}]}
+code: |
+  spring.kafka.consumer.properties.partition.assignment.strategy: \
+    org.apache.kafka.clients.consumer.CooperativeStickyAssignor
+
+  // переход с range на работающей группе делают в две выкатки:
+  // 1) указать обе стратегии, 2) убрать range
+debrief: |
+  Ребалансировка нужна при каждом входе и выходе участника. Eager-стратегии останавливают всю группу, cooperative двигает только то, что меняет владельца.
+  Частые входы и выходы (падения, автомасштабирование, долгая обработка) превращаются в шторм ребалансировок.
+interview: При eager-протоколе все участники отдают все разделы, и группа простаивает. При cooperative отзываются только переезжающие разделы. Число ребалансировок уменьшают ещё static membership и разумные таймауты.
+limits: "Показана одна ребалансировка. Настоящий шторм с десятками экземпляров здесь не воспроизводится."

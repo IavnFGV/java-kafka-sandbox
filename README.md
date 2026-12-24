@@ -7,7 +7,21 @@ visual timeline at your own pace.
 The application includes **12 implemented scenarios**: Spring wiring, end-to-end
 message delivery, partitions and offsets, message keys, ordering, consumer groups,
 offset reset, rebalance, and consumer takeover. Scenario 001 checks isolated Spring bean
-wiring with its Kafka listener stopped; scenarios 002–012 execute Kafka experiments.
+wiring and lets you compare listener startup and an unavailable broker; scenarios 002–012 execute Kafka experiments.
+
+## Labs: fix the system yourself
+
+[http://localhost:8080/labs.html](http://localhost:8080/labs.html) (in Russian) turns the same topics into problems to solve. Something is broken;
+only a few actions are allowed, some of them wrong. Everything runs on the real broker, including killed consumers and lost acknowledgements.
+Three levels of help are available: a leading question, what is missing, and the solution with Spring code.
+
+![Lab about a double charge](docs/images/lab-double-charge.png)
+
+There are **15 labs**. They cover every scenario below except 001, plus duplicate processing, poison events, lost acknowledgements, `acks`, transactions, and the outbox pattern.
+The "100 вопросов" page holds a scenario design for each backlog question and shows which ones are playable, which can be assembled now, and which need a new block.
+Labs are plain YAML files; see [the constructor guide (RU)](docs/constructor.ru.md).
+
+## Scenarios
 
 Read the [scenario articles in Russian or English](docs/README.md), with links to
 the implementation lines, or consult the [learning roadmap](KAFKA_100_PROBLEMS_AND_PATTERNS.md).
@@ -64,6 +78,7 @@ in Kafka metadata. Restart the affected services after changing their configurat
 - **Stop** closes the scenario's Spring context and resets the visual state. It does
   not delete Kafka topics or stop the broker. Play and Stop are disabled while a run is in flight.
 - **Technical events** reveals backend revisions hidden from the teaching sequence.
+- **Live logs** opens a window with the technical log of the selected run, stored in Kafka.
 - **Show description on GitHub** beside the scenario title opens its English article
   in a new tab; each article links to its Russian translation.
 - Click a node to see its concrete implementation references: classes, configuration,
@@ -82,6 +97,14 @@ suite includes real Kafka integration tests and nested Spring Boot contexts:
 ```bash
 ./gradlew test
 ```
+
+Replay the solutions and wrong paths of chosen labs only:
+
+```bash
+./gradlew test --tests '*LabPlaythroughTest' -Plab.only=double-charge,outbox
+```
+
+[CI](.github/workflows/ci.yml) runs the whole suite against a real broker on every push.
 
 For the catalog, source-directory, and runtime unit tests without Kafka:
 
@@ -112,6 +135,7 @@ DLT, and transactions remain learning backlog items.
 
 - [How the platform works: RU](docs/platform-architecture.ru.md) / [EN](docs/platform-architecture.en.md) — interfaces, call flow, nested Spring context lifecycle, and UI event delivery; also linked from the site header.
 
+- [Lab constructor (RU)](docs/constructor.ru.md)
 - [Scenario articles: RU / EN](docs/README.md)
 - [Architecture and API](VISUALIZER_CONTEXT.md)
 - [Product direction](PRODUCT_VISION.md)

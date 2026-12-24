@@ -15,6 +15,10 @@ How to use this list:
   - optional visualizer support
   - notes about failure modes and tradeoffs
 
+Scenario designs for all 100 questions live in [labs/questions](src/main/resources/labs/questions) and are shown on the
+"100 вопросов" page of the running application. New work follows the [lab constructor](docs/constructor.ru.md); the
+tables below describe the original scenarios.
+
 ## Scenario Learning Roadmap
 
 | Scenario | Status | Practical focus | Backlog items |

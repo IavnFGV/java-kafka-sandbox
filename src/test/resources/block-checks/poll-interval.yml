@@ -1,0 +1,100 @@
+{
+ "id": "poll-interval",
+ "order": 900,
+ "title": "poll-interval",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "slow",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "config": {
+     "max.poll.interval.ms": 1500
+    },
+    "behavior": {
+     "slowKeys": {
+      "a": 4000
+     }
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "slow"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "go",
+   "label": "go",
+   "why": "проверка",
+   "run": [
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a PAID 1"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'fact.count', 'of': 'COMMIT_REJECTED', 'min': 1}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "COMMIT_REJECTED",
+     "min": 1
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "go"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

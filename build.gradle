@@ -17,6 +17,7 @@ java {
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.kafka:spring-kafka'
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.kafka:spring-kafka-test'
@@ -24,8 +25,11 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // -Plab.only=double-charge,outbox replays only the named labs
+    systemProperty 'lab.only', findProperty('lab.only') ?: ''
     testLogging {
         events 'passed', 'failed', 'skipped'
         showStandardStreams = true
+        exceptionFormat = 'full'
     }
 }

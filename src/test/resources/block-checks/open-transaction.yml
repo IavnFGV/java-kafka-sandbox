@@ -1,0 +1,141 @@
+{
+ "id": "open-transaction",
+ "order": 900,
+ "title": "open-transaction",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   },
+   {
+    "id": "tx",
+    "config": {
+     "transactional.id": "tx"
+    }
+   }
+  ],
+  "consumers": [
+   {
+    "id": "c",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "config": {
+     "isolation.level": "read_committed"
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "c"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "open",
+   "label": "open",
+   "why": "проверка",
+   "run": [
+    {
+     "tx.send": {
+      "producer": "tx",
+      "topics": [
+       "orders"
+      ],
+      "events": [
+       "a TX 1"
+      ],
+      "end": "open"
+     }
+    },
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "b PAID 1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "finish",
+   "label": "finish",
+   "why": "проверка",
+   "run": [
+    {
+     "tx.finish": {
+      "producer": "tx",
+      "end": "commit"
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'group.processed', 'of': 'g', 'eq': 2}",
+   "check": [
+    {
+     "metric": "group.processed",
+     "of": "g",
+     "eq": 2
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'group.unprocessed', 'of': 'g', 'topic': 'orders', 'eq': 0}",
+   "check": [
+    {
+     "metric": "group.unprocessed",
+     "of": "g",
+     "topic": "orders",
+     "eq": 0
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "open"
+  },
+  {
+   "action": "finish"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

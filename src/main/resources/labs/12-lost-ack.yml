@@ -1,0 +1,73 @@
+id: lost-ack
+order: 12
+title: Kafka записала, но не сказала
+backlog: [7, 21, 22]
+problem: |
+  В топике лежат два одинаковых заказа, хотя магазин клянётся, что вызвал send() один раз. В логах магазина ошибок нет.
+  Сеть в тот день моргала.
+task: Настрой магазин так, чтобы при потерянном подтверждении заказ лежал в топике ровно один раз и магазин точно знал, что он записан.
+world:
+  topics: [{id: orders, partitions: 1}]
+  producers: [{id: shop, title: Магазин, config: {enable.idempotence: false}}]
+  consumers: [{id: stock, title: Склад, group: stock, topics: [orders]}]
+  setup: [{consumer.start: {consumer: stock}}]
+prediction:
+  question: "Подтверждение потерялось. Что знает магазин?"
+  options:
+    - {value: "yes", label: "Что запись сохранена"}
+    - {value: "no", label: "Что запись не сохранена"}
+    - {value: unknown, label: "Ничего: могло быть и так и так"}
+  answer: unknown
+  after: [{metric: fact.count, of: ACK_LOST, min: 1}]
+  why: "Потерянный запрос и потерянный ответ со стороны магазина выглядят одинаково: тишина."
+actions:
+  - id: no-retry
+    label: Запретить повторы
+    why: "retries=0. Не дождался ответа, вернул ошибку."
+    run: [{producer.config: {producer: shop, config: {enable.idempotence: false, retries: 0}}}]
+  - id: retry
+    label: Разрешить повторы
+    why: "retries включены, enable.idempotence=false. Не дождался ответа, отправил ещё раз."
+    run: [{producer.config: {producer: shop, config: {enable.idempotence: false, retries: 2147483647}}}]
+  - id: idempotent
+    label: Включить идемпотентность
+    why: "enable.idempotence=true, повторы тоже включены. Идемпотентность значит: повторить можно сколько угодно раз, а итог один. Чем это достигается, посмотри в топике."
+    run: [{producer.config: {producer: shop, config: {enable.idempotence: true, retries: 2147483647}}}]
+  - id: order
+    label: Отправить заказ, подтверждение потеряется
+    why: Брокер запишет заказ, но связь оборвётся до ответа.
+    uses: 1
+    run:
+      - network: {client: shop, mode: lose-ack, count: 1}
+      - send: {producer: shop, topic: orders, events: ["order-1 CREATED 100"]}
+goals:
+  - {id: lost, text: "Подтверждение действительно потерялось", check: [{metric: fact.count, of: ACK_LOST, min: 1}]}
+  - {id: one, text: "Заказ лежит в топике ровно один раз", check: [{metric: topic.records, of: orders, eq: 1}]}
+  - {id: sure, text: "Магазин знает, что заказ записан", check: [{metric: send.acked, min: 1}, {metric: send.failed, eq: 0}]}
+hints:
+  - when: [{metric: topic.duplicates, of: orders, min: 1}]
+    ask: Магазин повторил отправку. Как брокеру понять, что это повтор, а не второй заказ?
+    missing: Повторы включены, но брокеру не по чему их узнать.
+    show: "Начни заново и включи идемпотентность до отправки."
+  - when: [{metric: send.failed, min: 1}]
+    ask: Магазин видит ошибку. А что лежит в топике? Что произойдёт, если покупатель нажмёт «оформить» ещё раз?
+    missing: "Дубля нет, но магазин считает заказ потерянным, хотя он записан."
+    show: "Начни заново: нужны и повторы, и идемпотентность."
+  - ask: Что лучше после тишины, промолчать или повторить? А если повторять, как не получить два заказа?
+    missing: Нужны сразу две вещи, повтор и способ его узнать.
+    show: Включи идемпотентность и отправь заказ.
+solution: [{action: idempotent}, {action: order}]
+traps:
+  - {why: "Повтор без номера даёт дубль", moves: [{action: retry}, {action: order}]}
+  - {why: "Без повторов магазин остаётся в неведении", moves: [{action: no-retry}, {action: order}]}
+code: |
+  spring.kafka.producer:
+    acks: all
+    properties:
+      enable.idempotence: true                      # по умолчанию с Kafka 3.0
+      max.in.flight.requests.per.connection: 5      # не больше 5
+      delivery.timeout.ms: 120000                   # сколько всего пытаться
+debrief: |
+  Идемпотентный продюсер подписывает каждый пакет номером. Брокер узнаёт повтор, не пишет его второй раз и отвечает «принято».
+  Это защита только от внутренних повторов одного продюсера. Если приложение само вызовет send() дважды или перезапустится, для Kafka это разные записи.
+interview: enable.idempotence добавляет producer id и порядковый номер пакета по разделу. Это убирает дубли от сетевых повторов и сохраняет порядок при повторах. От повторного вызова send() приложением не защищает.

@@ -1,0 +1,136 @@
+{
+ "id": "retry-topic",
+ "order": 900,
+ "title": "retry-topic",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   },
+   {
+    "id": "retry",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "main",
+    "group": "main",
+    "topics": [
+     "orders"
+    ],
+    "behavior": {
+     "giveUp": "retry",
+     "retryTopic": "retry"
+    }
+   },
+   {
+    "id": "later",
+    "group": "later",
+    "topics": [
+     "retry"
+    ],
+    "behavior": {
+     "delayMs": 1500,
+     "attempts": 3
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "main",
+       "later"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "go",
+   "label": "go",
+   "why": "проверка",
+   "run": [
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a PAID 1 flaky=2",
+       "b PAID 1"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'consumer.processed', 'of': 'main', 'eq': 1}",
+   "check": [
+    {
+     "metric": "consumer.processed",
+     "of": "main",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'consumer.processed', 'of': 'later', 'eq': 1}",
+   "check": [
+    {
+     "metric": "consumer.processed",
+     "of": "later",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'group.unhandled', 'of': 'main', 'topic': 'orders', 'eq': 0}",
+   "check": [
+    {
+     "metric": "group.unhandled",
+     "of": "main",
+     "topic": "orders",
+     "eq": 0
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "go"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

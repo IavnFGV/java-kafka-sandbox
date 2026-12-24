@@ -1,0 +1,79 @@
+id: idle-worker
+order: 5
+title: Второй сервер не помогает
+backlog: [13, 14]
+replaces: consumer-group-single-partition, consumer-group-two-partitions
+problem: |
+  Распродажа. Обработчик заказов не успевает, и дежурный запустил второй экземпляр. Сервер оплачен, но график обработки не изменился.
+task: Сделай так, чтобы работали два обработчика и ни один оплаченный экземпляр не простаивал.
+world:
+  topics: [{id: orders, partitions: 1}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: worker-1, title: Обработчик 1, group: workers, topics: [orders], behavior: {processingMs: 200}}
+    - {id: worker-2, title: Обработчик 2, group: workers, topics: [orders], behavior: {processingMs: 200}}
+    - {id: worker-3, title: Обработчик 3, group: workers, topics: [orders], behavior: {processingMs: 200}}
+  setup: [{consumer.start: {consumer: worker-1}}]
+prediction:
+  question: "Топик с одним разделом, в группе два обработчика. Чем занят второй?"
+  options:
+    - {value: half, label: "Обрабатывает половину заказов"}
+    - {value: copy, label: "Обрабатывает копию каждого заказа"}
+    - {value: idle, label: "Ничем"}
+  answer: idle
+  after: [{metric: group.running, of: workers, min: 2}]
+  why: Раздел внутри группы закреплён за одним участником. Лишний ждёт, пока место освободится.
+actions:
+  - id: sale
+    label: Пустить 6 заказов
+    why: Шесть заказов с разными ключами.
+    run: [{send: {producer: shop, topic: orders, sync: false, events: ["order-1 CREATED", "order-2 CREATED", "order-3 CREATED", "order-4 CREATED", "order-5 CREATED", "order-6 CREATED"]}}]
+  - id: second
+    label: Запустить второй экземпляр
+    why: Ещё один участник той же группы.
+    run: [{consumer.start: {consumer: worker-2}}]
+  - id: third
+    label: Запустить третий экземпляр
+    why: Ещё больше серверов. Вдруг дело в количестве?
+    run: [{consumer.start: {consumer: worker-3}}]
+  - id: stop-third
+    label: Погасить третий экземпляр
+    why: Участник уходит, его разделы достаются остальным.
+    run: [{consumer.stop: {consumer: worker-3}}]
+  - id: split
+    label: Увеличить число разделов до двух
+    why: Часть новых заказов пойдёт во второй раздел. Убрать его потом нельзя.
+    uses: 1
+    run: [{topic.partitions: {topic: orders, total: 2}}]
+goals:
+  - {id: both, text: "Оба первых обработчика обработали заказы", check: [{metric: consumer.processed, of: worker-1, min: 1}, {metric: consumer.processed, of: worker-2, min: 1}]}
+  - {id: no-idle, text: "Работают минимум двое, и никто не простаивает", check: [{metric: group.running, of: workers, min: 2}, {metric: group.idle, of: workers, eq: 0}]}
+hints:
+  - when: [{metric: group.running, of: workers, eq: 1}]
+    ask: Что именно Kafka делит между участниками группы, заказы или что-то крупнее?
+    missing: Пока работает один экземпляр.
+    show: Запусти второй и посмотри, какие разделы ему достались.
+  - when: [{metric: topic.partitions, of: orders, eq: 1}]
+    ask: Сколько разделов в топике и сколько участников в группе?
+    missing: Делить нечего, раздел один.
+    show: Увеличь число разделов до двух.
+  - when: [{metric: group.idle, of: workers, min: 1}]
+    ask: Разделов два. Сколько участников им нужно?
+    missing: Кто-то из экземпляров оплачен, но без раздела.
+    show: Погаси третий экземпляр.
+  - ask: Разделы поделены. Есть ли чем их занять?
+    missing: Оба обработчика готовы, но новых заказов ещё не было.
+    show: Пусти 6 заказов.
+solution: [{action: second}, {action: split}, {action: sale}]
+traps:
+  - {why: "Серверы без разделов не ускоряют", moves: [{action: second}, {action: third}, {action: sale}]}
+code: |
+  // предел параллельности группы = число разделов
+  @Bean NewTopic orders() { return TopicBuilder.name("orders").partitions(2).build(); }
+
+  @KafkaListener(topics = "orders", groupId = "workers")   // в каждом экземпляре
+  void on(OrderEvent event) { ... }
+debrief: |
+  Группа делит разделы, а не отдельные записи. Больше участников, чем разделов, держат только как запас на случай падения.
+  Добавить раздел легко, но ключи после этого могут попадать в другие разделы, а уменьшить их число нельзя.
+interview: В группе раздел в каждый момент принадлежит одному консьюмеру. Предел параллельности равен числу разделов, лишние консьюмеры простаивают и служат резервом.

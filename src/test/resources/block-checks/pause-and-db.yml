@@ -1,0 +1,170 @@
+{
+ "id": "pause-and-db",
+ "order": 900,
+ "title": "pause-and-db",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "database": true,
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "c",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "behavior": {
+     "writesDb": true,
+     "attempts": 0,
+     "backoffMs": 200
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "c"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "down",
+   "label": "down",
+   "why": "проверка",
+   "run": [
+    {
+     "db": {
+      "available": false
+     }
+    },
+    {
+     "consumer.pause": {
+      "consumer": "c",
+      "on": true
+     }
+    },
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a PAID 1",
+       "b PAID 1"
+      ]
+     }
+    },
+    {
+     "wait": {
+      "ms": 800
+     }
+    }
+   ]
+  },
+  {
+   "id": "up",
+   "label": "up",
+   "why": "проверка",
+   "run": [
+    {
+     "db": {
+      "available": true
+     }
+    },
+    {
+     "consumer.pause": {
+      "consumer": "c",
+      "on": false
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'db.missing', 'of': 'g', 'topic': 'orders', 'eq': 0}",
+   "check": [
+    {
+     "metric": "db.missing",
+     "of": "g",
+     "topic": "orders",
+     "eq": 0
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'db.rows', 'of': 'g', 'eq': 2}",
+   "check": [
+    {
+     "metric": "db.rows",
+     "of": "g",
+     "eq": 2
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'fact.count', 'of': 'RETRY', 'eq': 0}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "RETRY",
+     "eq": 0
+    }
+   ]
+  },
+  {
+   "id": "g3",
+   "text": "{'metric': 'fact.count', 'of': 'PAUSED', 'eq': 2}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "PAUSED",
+     "eq": 2
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "down"
+  },
+  {
+   "action": "up"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

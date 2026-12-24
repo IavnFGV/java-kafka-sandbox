@@ -1,0 +1,80 @@
+id: outbox
+order: 15
+title: Заказ есть, а доставка о нём не знает
+backlog: [70, 81]
+problem: |
+  Сервис сохраняет заказ в базу и отправляет событие в Kafka. Иногда он падает между этими двумя действиями.
+  Тогда заказ есть, а событие не ушло. Предложили поменять шаги местами.
+task: "Добейся, чтобы даже после падения база и Kafka сошлись: на каждый заказ есть событие, на каждое событие есть заказ."
+world:
+  database: true
+  topics: [{id: orders, partitions: 1}]
+  producers: [{id: shop, title: Магазин}]
+  consumers: [{id: delivery, title: Доставка, group: delivery, topics: [orders]}]
+  setup: [{consumer.start: {consumer: delivery}}]
+prediction:
+  question: Поможет ли сначала отправить событие, а потом сохранить заказ?
+  options:
+    - {value: "yes", label: "Да, Kafka надёжнее"}
+    - {value: "no", label: "Нет, сломается наоборот"}
+  answer: "no"
+  after: [{metric: action.used, of: order, min: 1}]
+  why: Упасть можно между любыми двумя шагами. Поменяется только то, чего не хватает.
+actions:
+  - id: order
+    label: Оформить заказ, сервис упадёт посередине
+    why: Два действия и сбой между ними. Выбери порядок.
+    ask:
+      - param: first
+        label: Порядок
+        options:
+          - {value: db, label: "сначала база, потом Kafka"}
+          - {value: kafka, label: "сначала Kafka, потом база"}
+          - {value: outbox, label: "заказ и запись «отправить событие» одной транзакцией базы"}
+    run: [{db.order: {producer: shop, topic: orders, events: ["order-1 CREATED 100"], first: "${first}", crash: true}}]
+  - id: relay
+    label: Запустить перекладчик
+    why: Отдельный процесс берёт из базы неотправленные строки, публикует их и отмечает.
+    run: [{outbox.relay: {producer: shop, topic: orders}}]
+  - id: relay-crash
+    label: Запустить перекладчик, он упадёт после отправки
+    why: Событие уйдёт, но отметка не сохранится.
+    run: [{outbox.relay: {producer: shop, topic: orders, crash: true}}]
+goals:
+  - {id: crashed, text: "Сервис падал посередине", check: [{metric: fact.count, of: CRASHED, actor: shop, min: 1}]}
+  - {id: told, text: "О каждом заказе в базе есть событие", check: [{metric: db.rows, of: orders, min: 1}, {metric: db.unpublished, of: orders, eq: 0}]}
+  - {id: real, text: "На каждое событие есть заказ в базе", check: [{metric: topic.records, of: orders, min: 1}, {metric: topic.orphans, of: orders, eq: 0}]}
+hints:
+  - when: [{metric: topic.orphans, of: orders, min: 1}]
+    ask: Доставка уже едет. К какому заказу?
+    missing: Событие ушло, а заказа нет.
+    show: "Начни заново. Перестановка шагов не помогает, нужен один шаг вместо двух."
+  - when: [{metric: action.used, of: order, min: 1}, {metric: db.unpublished, of: orders, min: 1}, {metric: action.used, of: relay, eq: 0}]
+    ask: Сохранилось ли где-нибудь, что событие надо отправить?
+    missing: Заказ в базе, события нет. Если рядом есть строка outbox, её кто-то должен отправить.
+    show: "Если выбран outbox, запусти перекладчик. Иначе начни заново."
+  - ask: Можно ли изменить базу и Kafka одним неделимым действием? А две таблицы одной базы?
+    missing: Нужен способ запомнить намерение отправить событие вместе с самим заказом.
+    show: "Заказ и запись «отправить событие» одной транзакцией, потом перекладчик."
+solution: [{action: order, with: {first: outbox}}, {action: relay}]
+traps:
+  - {why: "Событие не ушло, и никто о нём не помнит", moves: [{action: order, with: {first: db}}, {action: relay}]}
+  - {why: "Доставка везёт несуществующий заказ", moves: [{action: order, with: {first: kafka}}, {action: relay}]}
+code: |
+  @Transactional
+  void create(Order order) {
+      orders.save(order);
+      outbox.save(new OutboxRow(order.id(), "orders", toJson(order)));   // та же транзакция
+  }
+
+  @Scheduled(fixedDelay = 500)
+  void relay() {
+      for (OutboxRow row : outbox.findUnsent()) {
+          kafkaTemplate.send(row.topic(), row.key(), row.payload()).join();
+          outbox.markSent(row.id());                    // упали здесь: событие уйдёт ещё раз
+      }
+  }
+debrief: |
+  Две системы нельзя изменить одним действием, зато можно записать намерение рядом с данными. Перекладчик рано или поздно его выполнит.
+  Попробуй ещё вариант с падающим перекладчиком: событие уйдёт дважды. Поэтому outbox всегда идёт в паре с идемпотентным консьюмером.
+interview: Transactional outbox решает проблему двойной записи. Событие сохраняется в той же транзакции базы, что и данные, а публикует его отдельный процесс или CDC. Гарантия at-least-once, дубли гасит потребитель.

@@ -1,0 +1,126 @@
+{
+ "id": "outage",
+ "order": 900,
+ "title": "outage",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "cut",
+   "label": "cut",
+   "why": "проверка",
+   "run": [
+    {
+     "network": {
+      "client": "p",
+      "mode": "down"
+     }
+    },
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a PAID 1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "back",
+   "label": "back",
+   "why": "проверка",
+   "run": [
+    {
+     "network": {
+      "client": "p",
+      "mode": "up"
+     }
+    },
+    {
+     "network": {
+      "client": "p",
+      "mode": "slow",
+      "ms": 100
+     }
+    },
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "b PAID 1"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'send.failed', 'of': 'orders', 'eq': 1}",
+   "check": [
+    {
+     "metric": "send.failed",
+     "of": "orders",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'send.acked', 'of': 'orders', 'eq': 1}",
+   "check": [
+    {
+     "metric": "send.acked",
+     "of": "orders",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'topic.records', 'of': 'orders', 'eq': 1}",
+   "check": [
+    {
+     "metric": "topic.records",
+     "of": "orders",
+     "eq": 1
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "cut"
+  },
+  {
+   "action": "back"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

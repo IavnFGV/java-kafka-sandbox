@@ -1,0 +1,71 @@
+id: two-groups
+order: 6
+title: Половина писем пропала
+backlog: [15]
+replaces: multiple-consumer-groups
+problem: |
+  Письма работали без ошибок. Потом к тому же топику подключили аудит, и клиенты стали жаловаться: письма приходят через раз. Ошибок в логах нет.
+  Конфигурацию аудита скопировали из писем целиком.
+task: Подключи аудит так, чтобы и письма, и аудит увидели каждый заказ.
+world:
+  topics: [{id: orders, partitions: 2}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: mail, title: Письма, group: mail, topics: [orders]}
+    - {id: audit-copy, title: "Аудит, вариант А", group: mail, topics: [orders]}
+    - {id: audit, title: "Аудит, вариант Б", group: audit, topics: [orders]}
+  setup: [{consumer.start: {consumer: mail}}]
+prediction:
+  question: Два разных сервиса указали одинаковый group.id. Что увидит каждый?
+  options:
+    - {value: all, label: "Все заказы"}
+    - {value: part, label: "Только часть заказов"}
+    - {value: error, label: "Второй получит ошибку: имя занято"}
+  answer: part
+  after: [{metric: consumer.processed, of: audit-copy, min: 1}]
+  why: Для Kafka это два экземпляра одного сервиса. Она поделит между ними разделы и ошибки не покажет.
+actions:
+  - id: copy-on
+    label: "Подключить аудит, вариант А"
+    why: "Настройки скопированы из писем: group.id = mail."
+    run: [{consumer.start: {consumer: audit-copy}}]
+  - id: copy-off
+    label: "Отключить аудит, вариант А"
+    why: Участник выходит из группы mail.
+    run: [{consumer.stop: {consumer: audit-copy}}]
+  - id: own-on
+    label: "Подключить аудит, вариант Б"
+    why: "Отличается одной строкой: group.id = audit."
+    run: [{consumer.start: {consumer: audit}}]
+  - id: sale
+    label: Принять 4 заказа
+    why: Заказы с разными ключами лягут в оба раздела.
+    run: [{send: {producer: shop, topic: orders, events: ["order-1 CREATED", "order-2 CREATED", "order-3 CREATED", "order-4 CREATED"]}}]
+goals:
+  - {id: mail-all, text: "Письма сами обработали каждый заказ", check: [{metric: consumer.processed, of: mail, min: 4}, {metric: consumer.unprocessed, of: mail, topic: orders, eq: 0}]}
+  - {id: audit-all, text: "Аудит увидел каждый заказ", check: [{metric: consumer.processed, of: audit, min: 4}, {metric: consumer.unprocessed, of: audit, topic: orders, eq: 0}]}
+hints:
+  - when: [{metric: consumer.running, of: audit-copy, eq: 1}]
+    ask: Чем для Kafka отличаются письма и такой аудит?
+    missing: "У двух разных сервисов одно имя группы, и они делят разделы."
+    show: "Начни заново и подключи аудит, вариант Б: у него свой group.id."
+  - when: [{metric: consumer.running, of: audit, eq: 0}]
+    ask: Как сказать Kafka, что это другой сервис, а не второй экземпляр?
+    missing: Аудит не подключён.
+    show: "Подключи аудит, вариант Б: у него свой group.id."
+  - ask: Группы разные. Как проверить, что каждая видит всё?
+    missing: Нужны заказы. Если часть уже ушла мимо писем, начни заново.
+    show: Прими 4 заказа.
+solution: [{action: own-on}, {action: sale}]
+traps:
+  - {why: "Общая группа делит заказы, а не копирует", moves: [{action: copy-on}, {action: sale}]}
+code: |
+  @KafkaListener(topics = "orders", groupId = "mail")
+  void sendMail(OrderEvent event) { ... }
+
+  @KafkaListener(topics = "orders", groupId = "audit")   // другой сервис, другое имя
+  void audit(OrderEvent event) { ... }
+debrief: |
+  Внутри группы участники делят работу. Разные группы получают полный поток каждая. group.id отвечает на вопрос «какой это сервис».
+  Одинаковое имя у двух сервисов опасно именно тем, что ошибок нет.
+interview: Одна группа даёт распределение нагрузки, разные группы дают рассылку. У каждой группы свои offset, и они друг другу не мешают.

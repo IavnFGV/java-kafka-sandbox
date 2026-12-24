@@ -1,0 +1,75 @@
+id: slow-order-blocks
+order: 4
+title: Салат ждёт банкет
+backlog: [11, 12]
+replaces: partition-ordering, global-ordering
+problem: |
+  На кухне один поток заказов. Банкет готовится долго, и салат на соседний столик стоит за ним в очереди.
+  Гости злятся, а переставлять шаги внутри одного заказа нельзя: сначала готовим, потом подаём.
+task: Сделай так, чтобы салат был готов, не дожидаясь банкета, а порядок внутри каждого заказа сохранился.
+world:
+  topics: [{id: kitchen, partitions: 1}]
+  producers: [{id: waiter, title: Официант}]
+  consumers:
+    - {id: cook-1, title: Повар 1, group: cooks, topics: [kitchen], behavior: {slowKeys: {banquet: 1500}}}
+    - {id: cook-2, title: Повар 2, group: cooks, topics: [kitchen], behavior: {slowKeys: {banquet: 1500}}}
+  setup: [{consumer.start: {consumer: cook-1}}]
+prediction:
+  question: Поможет ли просто нанять второго повара?
+  options:
+    - {value: "yes", label: "Да, работа пойдёт вдвое быстрее"}
+    - {value: "no", label: "Нет, пока поток один"}
+  answer: "no"
+  after: [{metric: group.running, of: cooks, min: 2}]
+  why: Раздел в группе читает только один участник. Второму повару нечего взять.
+actions:
+  - id: serve
+    label: Принять банкет и салат
+    why: "Четыре события вперемешку: банкет, салат, банкет, салат. Ключ: название заказа."
+    run: [{send: {producer: waiter, topic: kitchen, sync: false, events: ["banquet COOK", "salad COOK", "banquet SERVE", "salad SERVE"]}}]
+  - id: serve-no-key
+    label: Принять те же заказы без ключей
+    why: События разлетятся по разделам как придётся.
+    run: [{send: {producer: waiter, topic: kitchen, events: ["- COOK", "- COOK", "- SERVE", "- SERVE"]}}]
+  - id: split
+    label: Разделить поток на два
+    why: Добавляет второй раздел. Новые записи пойдут в раздел по хешу ключа, старые останутся на месте.
+    uses: 1
+    run: [{topic.partitions: {topic: kitchen, total: 2}}]
+  - id: hire
+    label: Нанять второго повара
+    why: Второй участник той же группы. Kafka поделит между ними разделы, если есть что делить.
+    run: [{consumer.start: {consumer: cook-2}}]
+goals:
+  - {id: fast, text: "Салат готов меньше чем за 1,4 секунды после заказа", once: true, check: [{metric: group.finishedMs, of: cooks, key: salad, max: 1400}, {metric: group.processed, of: cooks, key: salad, min: 2}, {metric: group.processed, of: cooks, key: banquet, min: 2}]}
+  - {id: order, text: "Внутри каждого заказа порядок не нарушен и заняты оба повара", check: [{metric: group.outOfOrder, of: cooks, eq: 0}, {metric: consumer.processed, of: cook-1, min: 1}, {metric: consumer.processed, of: cook-2, min: 1}]}
+hints:
+  - when: [{metric: topic.records, of: kitchen, eq: 0}]
+    ask: За кем салат стоит в очереди?
+    missing: Ты ещё не видел саму проблему.
+    show: Прими заказы и посмотри в журнале, когда дошла очередь до салата.
+  - when: [{metric: topic.partitions, of: kitchen, eq: 1}]
+    ask: Сколько поваров могут одновременно брать работу из одного раздела?
+    missing: В топике один раздел. Это одна очередь, сколько бы ни было поваров.
+    show: Раздели поток на два, найми повара и прими заказы ещё раз.
+  - when: [{metric: group.running, of: cooks, eq: 1}]
+    ask: Очереди теперь две. А рук?
+    missing: Оба раздела обслуживает один повар, по очереди.
+    show: Найми второго повара.
+  - ask: Повара и очереди готовы. Что показать гостям?
+    missing: Нужен новый заказ при новой расстановке. Старые записи по разделам не переезжают.
+    show: Прими банкет и салат ещё раз.
+solution: [{action: split}, {action: hire}, {action: serve}]
+traps:
+  - {why: "Второй повар без второго раздела простаивает", moves: [{action: hire}, {action: serve}]}
+  - {why: "Один повар с двумя очередями всё равно один", moves: [{action: split}, {action: serve}]}
+code: |
+  @Bean NewTopic kitchen() { return TopicBuilder.name("kitchen").partitions(2).build(); }
+
+  @KafkaListener(topics = "kitchen", groupId = "cooks", concurrency = "2")
+  void cook(OrderStep step) { ... }
+debrief: |
+  Порядок и ожидание идут вместе: внутри раздела всё строго по очереди, поэтому медленная запись держит тех, кто за ней.
+  Между разделами общего порядка нет, и это плата за параллельность. Делить надо по ключу, внутри которого порядок действительно важен.
+interview: Kafka гарантирует порядок только внутри раздела. Глобальный порядок возможен лишь с одним разделом, ценой параллельности и блокировки очереди медленной записью (head-of-line blocking).
+limits: "Если два ключа попали в один раздел, они снова ждут друг друга. Здесь ключи подобраны так, чтобы разделы были разными."

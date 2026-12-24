@@ -1,0 +1,143 @@
+{
+ "id": "relay-repeats",
+ "order": 900,
+ "title": "relay-repeats",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "database": true,
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "c",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "behavior": {
+     "writesDb": true,
+     "unique": true
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "order",
+   "label": "order",
+   "why": "проверка",
+   "run": [
+    {
+     "db.order": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a CREATED 5"
+      ],
+      "first": "outbox"
+     }
+    }
+   ]
+  },
+  {
+   "id": "crash",
+   "label": "crash",
+   "why": "проверка",
+   "run": [
+    {
+     "outbox.relay": {
+      "producer": "p",
+      "topic": "orders",
+      "crash": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "relay",
+   "label": "relay",
+   "why": "проверка",
+   "run": [
+    {
+     "outbox.relay": {
+      "producer": "p",
+      "topic": "orders"
+     }
+    },
+    {
+     "consumer.start": {
+      "consumer": [
+       "c"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'topic.duplicates', 'of': 'orders', 'eq': 1}",
+   "check": [
+    {
+     "metric": "topic.duplicates",
+     "of": "orders",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'db.rows', 'of': 'g', 'eq': 1}",
+   "check": [
+    {
+     "metric": "db.rows",
+     "of": "g",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'db.unpublished', 'of': 'orders', 'eq': 0}",
+   "check": [
+    {
+     "metric": "db.unpublished",
+     "of": "orders",
+     "eq": 0
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "order"
+  },
+  {
+   "action": "crash"
+  },
+  {
+   "action": "relay"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

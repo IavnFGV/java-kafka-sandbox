@@ -1,0 +1,132 @@
+{
+ "id": "trim-and-none",
+ "order": 900,
+ "title": "trim-and-none",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "sales",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "c",
+    "group": "g",
+    "topics": [
+     "sales"
+    ],
+    "config": {
+     "auto.offset.reset": "none"
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "fill",
+   "label": "fill",
+   "why": "проверка",
+   "run": [
+    {
+     "send": {
+      "producer": "p",
+      "topic": "sales",
+      "events": [
+       "a SALE 1",
+       "b SALE 1",
+       "c SALE 1"
+      ]
+     }
+    },
+    {
+     "offsets.reset": {
+      "group": "g",
+      "topic": "sales",
+      "to": "earliest"
+     }
+    },
+    {
+     "topic.trim": {
+      "topic": "sales",
+      "before": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "c"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'fact.count', 'of': 'FAILED', 'eq': 1}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "FAILED",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'topic.records', 'of': 'sales', 'eq': 1}",
+   "check": [
+    {
+     "metric": "topic.records",
+     "of": "sales",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'consumer.processed', 'of': 'c', 'eq': 0}",
+   "check": [
+    {
+     "metric": "consumer.processed",
+     "of": "c",
+     "eq": 0
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "fill"
+  },
+  {
+   "action": "start"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

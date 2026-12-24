@@ -1,0 +1,90 @@
+id: double-charge
+order: 10
+title: Списали дважды
+backlog: [32, 33, 34, 35, 36, 37, 59, 60]
+problem: |
+  Сервис списывает деньги по событиям из Kafka. Иногда он падает посреди работы. После одного падения клиент не оплатил заказ, а получил его.
+  «Исправили», и после следующего падения с другого клиента списали дважды.
+task: Настрой сервис так, чтобы после падения каждый из трёх платежей был в базе ровно один раз.
+world:
+  database: true
+  topics: [{id: payments, partitions: 1}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: billing, title: Списания, group: billing, topics: [payments], behavior: {commit: before, writesDb: true, unique: false, processingMs: 250}}
+  setup: [{consumer.start: {consumer: billing}}]
+prediction:
+  question: "Сервис списал деньги и упал, не успев сдвинуть закладку. Что сделает Kafka после перезапуска?"
+  options:
+    - {value: again, label: "Отдаст этот платёж ещё раз"}
+    - {value: skip, label: "Поймёт, что он обработан, и отдаст следующий"}
+  answer: again
+  after: [{metric: db.duplicates, of: billing, min: 1}]
+  why: Kafka знает только закладку. Что творится в твоей базе, ей неизвестно.
+actions:
+  - id: commit
+    label: Выбрать, когда двигать закладку
+    why: Commit сообщает Kafka, что группа закончила с записями до этого места. Сами записи остаются. Работа и commit происходят не одновременно, между ними можно упасть.
+    ask:
+      - param: when
+        label: Commit
+        options: [{value: before, label: "До списания"}, {value: after, label: "После списания"}]
+    run: [{consumer.config: {consumer: billing, behavior: {commit: "${when}"}}}]
+  - id: unique
+    label: Запретить базе повторные id платежей
+    why: Уникальный ключ на id события в таблице списаний. Здесь строка в таблице и есть списание.
+    run: [{consumer.config: {consumer: billing, behavior: {unique: true}}}]
+  - id: pay
+    label: Провести 3 платежа, на втором сервис упадёт
+    why: Сбой случится ровно между двумя шагами, списанием и commit, в каком бы порядке они ни шли.
+    uses: 1
+    run:
+      - consumer.crashAt: {consumer: billing, at: between-steps, record: 2}
+      - send: {producer: shop, topic: payments, events: ["client-1 PAY 100", "client-2 PAY 200", "client-3 PAY 300"]}
+  - id: restart
+    label: Перезапустить сервис
+    why: Сервис продолжит с последней закладки.
+    run: [{consumer.start: {consumer: billing}}]
+goals:
+  - {id: crashed, text: "Сервис пережил падение посреди работы и снова запущен", check: [{metric: fact.count, of: CRASHED, min: 1}, {metric: consumer.running, of: billing, eq: 1}]}
+  - {id: none-lost, text: "Все три платежа есть в базе", check: [{metric: topic.records, of: payments, min: 3}, {metric: db.missing, of: billing, topic: payments, eq: 0}]}
+  - {id: once, text: "Ни один платёж не списан дважды", check: [{metric: db.rows, of: billing, min: 3}, {metric: db.duplicates, of: billing, eq: 0}]}
+hints:
+  - when: [{metric: action.used, of: pay, eq: 0}]
+    ask: "Есть два шага: списать и сдвинуть закладку. Что останется, если упасть между ними?"
+    missing: Ты ещё не видел сбой. Можно сначала провести платежи с настройками по умолчанию и посмотреть, что сломается.
+    show: "Commit после списания плюс запрет повторных id. Затем платежи и перезапуск."
+  - when: [{metric: consumer.running, of: billing, eq: 0}]
+    ask: С какого места сервис продолжит?
+    missing: Сервис лежит.
+    show: Перезапусти его и посмотри, какой платёж он возьмёт первым.
+  - when: [{metric: db.missing, of: billing, topic: payments, min: 1}]
+    ask: Закладка уже за платежом, а списания нет. Кто теперь о нём вспомнит?
+    missing: "Платёж клиента 2 потерян: закладку сдвинули раньше, чем сделали работу."
+    show: "Начни заново, выбери commit после списания."
+  - when: [{metric: db.duplicates, of: billing, min: 1}]
+    ask: "Повтор неизбежен: Kafka не знает о списании. Кто может его распознать?"
+    missing: Повторная доставка есть, а защиты от неё в базе нет.
+    show: "Начни заново: commit после списания и запрет повторных id."
+  - ask: Что должно быть верно и для потерь, и для повторов?
+    missing: Проверь список целей.
+    show: "Commit после списания, запрет повторов, платежи, перезапуск."
+solution: [{action: commit, with: {when: after}}, {action: unique}, {action: pay}, {action: restart}]
+traps:
+  - {why: "At-most-once: платёж потерян", moves: [{action: pay}, {action: restart}]}
+  - {why: "At-least-once без защиты: списали дважды", moves: [{action: commit, with: {when: after}}, {action: pay}, {action: restart}]}
+  - {why: "Уникальность не вернёт потерянный платёж", moves: [{action: unique}, {action: pay}, {action: restart}]}
+code: |
+  @KafkaListener(topics = "payments", groupId = "billing")   // enable.auto.commit=false, AckMode.RECORD
+  @Transactional
+  void on(Payment payment) {
+      // unique (event_id): вторая попытка вернёт 0 строк
+      int added = jdbc.update("""
+          insert into charges(event_id, client, amount) values (?, ?, ?)
+          on conflict (event_id) do nothing""", payment.id(), payment.client(), payment.amount());
+      if (added == 0) log.info("повтор {}", payment.id());
+  }
+debrief: |
+  Commit до работы теряет (at-most-once). Commit после работы повторяет (at-least-once). Третьего порядка нет, потому что база и Kafka не меняются одним действием.
+  Поэтому берут повторы и делают их безвредными: идемпотентный консьюмер узнаёт событие по id.
+interview: At-most-once означает commit до обработки, at-least-once после. На практике берут at-least-once и идемпотентную обработку по уникальному id события, записывая id в одной транзакции с результатом.

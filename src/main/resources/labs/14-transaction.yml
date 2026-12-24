@@ -1,0 +1,76 @@
+id: half-transfer
+order: 14
+title: Деньги ушли, но не пришли
+backlog: [64, 65]
+problem: |
+  Перевод пишет две записи: списание в один топик, зачисление в другой. Сервис отменил перевод на полпути,
+  а банковская выписка уже показала списание.
+task: Сделай так, чтобы выписка показывала переводы только целиком, а отменённые не видела вовсе.
+world:
+  topics: [{id: debits, partitions: 1}, {id: credits, partitions: 1}]
+  producers:
+    - {id: bank, title: Банк, config: {transactional.id: bank}}
+    - {id: plain, title: Банк без транзакций}
+  consumers: [{id: statement, title: Выписка, group: statement, topics: [debits, credits]}]
+prediction:
+  question: Транзакцию отменили. Лежат ли её записи в топике?
+  options:
+    - {value: "yes", label: "Да, но они помечены отменёнными"}
+    - {value: "no", label: "Нет, брокер их удалил"}
+  answer: "yes"
+  after: [{metric: action.used, of: abort, min: 1}]
+  why: Журнал только дописывают. Отмена добавляет метку, а прятать отменённое должен читатель.
+actions:
+  - id: statement
+    label: Запустить выписку
+    why: "isolation.level решает, что читателю показывать до конца транзакции и после отмены."
+    ask:
+      - param: level
+        label: isolation.level
+        options: [{value: read_uncommitted, label: "read_uncommitted: всё подряд"}, {value: read_committed, label: "read_committed: только завершённое"}]
+    run: [{consumer.config: {consumer: statement, config: {isolation.level: "${level}"}}}, {consumer.start: {consumer: statement}}]
+  - id: plain-half
+    label: Перевод без транзакции, сбой посередине
+    why: Списание записано, до зачисления дело не дошло.
+    run: [{send: {producer: plain, topic: debits, events: ["anna HALF 50"]}}]
+  - id: abort
+    label: Перевод в транзакции, отмена
+    why: Обе записи отправлены, потом abortTransaction().
+    run: [{tx.send: {producer: bank, topics: [debits, credits], events: ["boris CANCELLED 70"], end: abort}}]
+  - id: commit
+    label: Перевод в транзакции, успех
+    why: Обе записи отправлены, потом commitTransaction().
+    run: [{tx.send: {producer: bank, topics: [debits, credits], events: ["vera TRANSFER 90"], end: commit}}]
+goals:
+  - {id: whole, text: "Выписка показала обе половины успешного перевода", check: [{metric: consumer.processed, of: statement, type: TRANSFER, min: 2}]}
+  - {id: hidden, text: "Отменённый перевод был, но выписка его не видела", check: [{metric: topic.records, of: debits, type: CANCELLED, min: 1}, {metric: consumer.running, of: statement, eq: 1}, {metric: consumer.processed, of: statement, type: CANCELLED, eq: 0}]}
+  - {id: no-half, text: "В выписке нет половинчатых переводов", check: [{metric: consumer.running, of: statement, eq: 1}, {metric: consumer.processed, of: statement, type: HALF, eq: 0}]}
+hints:
+  - when: [{metric: consumer.processed, of: statement, type: CANCELLED, min: 1}]
+    ask: Записи отменены, но выписка их прочитала. Кто должен был их спрятать?
+    missing: "Транзакция есть у отправителя, а читатель о ней не спрашивает."
+    show: "Начни заново, выписке нужен read_committed."
+  - when: [{metric: consumer.processed, of: statement, type: HALF, min: 1}]
+    ask: Откуда читателю знать, что вторая половина не пришла?
+    missing: Перевод отправлен без транзакции, защитить его нечем.
+    show: Начни заново и отправляй переводы только в транзакции.
+  - ask: Кто отвечает за «всё или ничего», отправитель или читатель?
+    missing: "Нужны обе стороны: транзакция у банка и read_committed у выписки."
+    show: "Выписка с read_committed, затем отменённый и успешный перевод в транзакции."
+solution: [{action: statement, with: {level: read_committed}}, {action: abort}, {action: commit}]
+traps:
+  - {why: "Читатель по умолчанию видит отменённое", moves: [{action: statement, with: {level: read_uncommitted}}, {action: abort}, {action: commit}]}
+  - {why: "Без транзакции половина видна всем", moves: [{action: statement, with: {level: read_committed}}, {action: plain-half}, {action: abort}, {action: commit}]}
+code: |
+  spring.kafka.producer.transaction-id-prefix: bank-
+  spring.kafka.consumer.isolation-level: read_committed
+
+  kafkaTemplate.executeInTransaction(tx -> {
+      tx.send("debits", from, debit);
+      tx.send("credits", to, credit);
+      return null;                       // исключение здесь отменит обе записи
+  });
+debrief: |
+  Транзакция Kafka делает атомарной запись в несколько топиков и сдвиг offset. Работает она, только если читатель выбрал read_committed, а по умолчанию это не так.
+  База данных, письма и HTTP-вызовы в неё не входят.
+interview: Transactional producer атомарно пишет в несколько разделов и коммитит offset. Консьюмер с read_committed видит только завершённые транзакции и ждёт открытые. Exactly-once в Kafka действует внутри цепочки Kafka → обработка → Kafka.

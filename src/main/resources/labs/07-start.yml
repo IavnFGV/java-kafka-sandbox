@@ -1,0 +1,81 @@
+id: where-to-start
+order: 7
+title: Сирена по старым авариям
+backlog: [16]
+replaces: earliest-vs-latest
+problem: |
+  В топике лежат четыре прошлогодние аварии. Запускаем два новых сервиса. Отчёт должен учесть всю историю.
+  Сирена должна реагировать только на новое: если она завоет по прошлогодним авариям, поднимется весь город.
+task: Запусти оба сервиса с правильной начальной точкой и пришли новую аварию.
+world:
+  topics: [{id: alarms, partitions: 1}]
+  producers: [{id: sensor, title: Датчик}]
+  consumers:
+    - {id: report, title: Отчёт, group: report, topics: [alarms]}
+    - {id: siren, title: Сирена, group: siren, topics: [alarms]}
+  setup:
+    - send: {producer: sensor, topic: alarms, events: ["zone-1 OLD", "zone-2 OLD", "zone-3 OLD", "zone-4 OLD"]}
+prediction:
+  question: "Группа уже читала топик, потом ей поменяли auto.offset.reset на earliest и перезапустили. Что будет?"
+  options:
+    - {value: again, label: "Прочитает всё с начала"}
+    - {value: "on", label: "Продолжит со своей закладки"}
+  answer: "on"
+  after: [{metric: action.used, of: report-on, min: 2}]
+  why: auto.offset.reset работает, только когда закладки нет или она указывает на удалённую запись.
+actions:
+  - id: report-on
+    label: Запустить отчёт
+    why: "auto.offset.reset говорит, откуда начать, если у группы ещё нет закладки."
+    ask:
+      - param: reset
+        label: auto.offset.reset
+        options: [{value: earliest, label: "earliest"}, {value: latest, label: "latest"}]
+    run: [{consumer.config: {consumer: report, config: {auto.offset.reset: "${reset}"}}}, {consumer.start: {consumer: report}}]
+  - id: siren-on
+    label: Запустить сирену
+    why: Тот же вопрос, но цена ошибки другая.
+    ask:
+      - param: reset
+        label: auto.offset.reset
+        options: [{value: earliest, label: "earliest"}, {value: latest, label: "latest"}]
+    run: [{consumer.config: {consumer: siren, config: {auto.offset.reset: "${reset}"}}}, {consumer.start: {consumer: siren}}]
+  - id: alarm
+    label: Случилась новая авария
+    why: Датчик пишет пятую запись.
+    run: [{send: {producer: sensor, topic: alarms, events: ["zone-5 NEW"]}}]
+goals:
+  - {id: full, text: "Отчёт учёл четыре старые аварии и новую", check: [{metric: group.processed, of: report, type: OLD, eq: 4}, {metric: group.processed, of: report, type: NEW, min: 1}]}
+  - {id: quiet, text: "Сирена сработала на новую и промолчала о старых", check: [{metric: group.processed, of: siren, type: NEW, min: 1}, {metric: group.processed, of: siren, type: OLD, eq: 0}]}
+hints:
+  - when: [{metric: group.processed, of: siren, type: OLD, min: 1}]
+    ask: Откуда сирена начала читать?
+    missing: Сирена уже завыла по старым авариям. Обратно не вернёшь.
+    show: "Начни заново. Сирене нужен latest."
+  - when: [{metric: consumer.running, of: siren, eq: 1}, {metric: consumer.running, of: report, eq: 1}, {metric: topic.records, of: alarms, type: NEW, eq: 0}]
+    ask: Обе группы на месте. На что должна среагировать сирена?
+    missing: Новой аварии ещё не было.
+    show: Пришли новую аварию.
+  - when: [{metric: topic.records, of: alarms, type: NEW, min: 1}, {metric: group.processed, of: report, type: OLD, max: 3}, {metric: consumer.running, of: report, eq: 1}]
+    ask: Почему отчёт не видит историю даже с earliest?
+    missing: У группы отчёта уже есть закладка, и настройка на неё не влияет.
+    show: "Начни заново и сразу запусти отчёт с earliest."
+  - ask: Какой из сервисов обязан знать прошлое, а какому оно вредно?
+    missing: Нужны оба сервиса, у каждого своя начальная точка.
+    show: "Отчёт: earliest. Сирена: latest. Затем новая авария."
+solution: [{action: report-on, with: {reset: earliest}}, {action: siren-on, with: {reset: latest}}, {action: alarm}]
+traps:
+  - {why: "Сирена воет по прошлогодним авариям", moves: [{action: report-on, with: {reset: earliest}}, {action: siren-on, with: {reset: earliest}}, {action: alarm}]}
+  - {why: "Закладка уже есть, поэтому earliest опоздал", moves: [{action: report-on, with: {reset: latest}}, {action: siren-on, with: {reset: latest}}, {action: alarm}, {action: report-on, with: {reset: earliest}}]}
+code: |
+  @KafkaListener(topics = "alarms", groupId = "report",
+      properties = "auto.offset.reset=earliest")
+  void report(Alarm alarm) { ... }
+
+  @KafkaListener(topics = "alarms", groupId = "siren",
+      properties = "auto.offset.reset=latest")
+  void siren(Alarm alarm) { ... }
+debrief: |
+  auto.offset.reset нужен только группе без закладки. Дальше группа живёт по committed offset, и настройка молчит.
+  У latest есть обратная сторона: что пришло до первого подключения группы, она не увидит никогда.
+interview: auto.offset.reset применяется, если у группы нет committed offset или он вышел за границы хранения. earliest читает с начала журнала, latest только новое. Для повторного чтения существующей группы offset сбрасывают явно.

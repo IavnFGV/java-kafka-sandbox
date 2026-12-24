@@ -1,0 +1,133 @@
+{
+ "id": "compaction",
+ "order": 900,
+ "title": "compaction",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "prices",
+    "partitions": 1,
+    "config": {
+     "cleanup.policy": "compact",
+     "segment.ms": "100",
+     "min.cleanable.dirty.ratio": "0.01",
+     "delete.retention.ms": "100"
+    }
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "fill",
+   "label": "fill",
+   "why": "проверка",
+   "run": [
+    {
+     "send": {
+      "producer": "p",
+      "topic": "prices",
+      "events": [
+       "a PRICE 1",
+       "a PRICE 2",
+       "b PRICE 1",
+       "a PRICE 3"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "drop",
+   "label": "drop",
+   "why": "проверка",
+   "run": [
+    {
+     "tombstone": {
+      "producer": "p",
+      "topic": "prices",
+      "key": "b"
+     }
+    }
+   ]
+  },
+  {
+   "id": "compact",
+   "label": "compact",
+   "why": "проверка",
+   "run": [
+    {
+     "topic.compact": {
+      "producer": "p",
+      "topic": "prices"
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'topic.records', 'of': 'prices', 'key': 'a', 'eq': 1}",
+   "check": [
+    {
+     "metric": "topic.records",
+     "of": "prices",
+     "key": "a",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'topic.records', 'of': 'prices', 'key': 'b', 'type': 'PRICE', 'eq': 0}",
+   "check": [
+    {
+     "metric": "topic.records",
+     "of": "prices",
+     "key": "b",
+     "type": "PRICE",
+     "eq": 0
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'fact.count', 'of': 'TOPIC', 'min': 2}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "TOPIC",
+     "min": 2
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "fill"
+  },
+  {
+   "action": "drop"
+  },
+  {
+   "action": "compact"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

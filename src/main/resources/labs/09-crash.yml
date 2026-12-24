@@ -1,0 +1,70 @@
+id: silent-death
+order: 9
+title: Обработчик исчез молча
+backlog: [13]
+replaces: consumer-group-consumer-failure
+problem: |
+  Ночью один из серверов обесточило. Утром видно: несколько секунд часть заказов никто не обрабатывал, потом всё наладилось само.
+  При обычной выкатке такой паузы нет.
+task: "Сравни два ухода: штатную остановку и внезапную смерть. После аварии все заказы должны быть обработаны."
+world:
+  topics: [{id: orders, partitions: 2}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: worker-1, title: Обработчик 1, group: workers, topics: [orders]}
+    - {id: worker-2, title: Обработчик 2, group: workers, topics: [orders]}
+  setup: [{consumer.start: {consumer: [worker-1, worker-2]}}]
+prediction:
+  question: Сервер обесточен. Как группа узнаёт, что участника больше нет?
+  options:
+    - {value: close, label: "Он успевает сообщить о закрытии"}
+    - {value: timeout, label: "Не дождавшись сигналов жизни за session.timeout.ms"}
+    - {value: offset, label: "Замечает, что offset не двигается"}
+  answer: timeout
+  after: [{metric: fact.count, of: CRASHED, min: 1}]
+  why: Консьюмер шлёт heartbeat. Нет их дольше session.timeout.ms (здесь 6 секунд), и координатор исключает участника.
+actions:
+  - id: stop
+    label: Остановить первого штатно
+    why: Закрывая клиент, приложение сообщает группе об уходе.
+    run: [{consumer.stop: {consumer: worker-1}}]
+  - id: kill
+    label: Обесточить первого
+    why: Связь пропадает мгновенно. Сообщить о себе он не может.
+    run: [{consumer.crash: {consumer: worker-1}}, {send: {producer: shop, topic: orders, events: ["order-1 CREATED", "order-2 CREATED", "order-3 CREATED", "order-4 CREATED"]}}]
+  - id: back
+    label: Вернуть первого
+    why: Он войдёт в группу как новый участник.
+    run: [{consumer.start: {consumer: worker-1}}]
+  - id: sale
+    label: Пустить 4 заказа
+    why: Заказы лягут в оба раздела.
+    run: [{send: {producer: shop, topic: orders, events: ["order-1 CREATED", "order-2 CREATED", "order-3 CREATED", "order-4 CREATED"]}}]
+goals:
+  - {id: polite, text: "Ты видел штатный уход: разделы переехали сразу", once: true, check: [{metric: fact.count, of: STOPPED, min: 1}, {metric: consumer.partitions, of: worker-2, eq: 2}]}
+  - {id: death, text: "Ты видел смерть: второй забрал разделы после паузы", once: true, check: [{metric: fact.count, of: CRASHED, min: 1}, {metric: consumer.running, of: worker-1, eq: 0}, {metric: consumer.partitions, of: worker-2, eq: 2}, {metric: consumer.processed, of: worker-2, min: 4}]}
+  - {id: safe, text: "Ни один заказ не потерян, работают оба обработчика", check: [{metric: group.processed, of: workers, min: 4}, {metric: group.unprocessed, of: workers, topic: orders, eq: 0}, {metric: group.running, of: workers, eq: 2}]}
+hints:
+  - when: [{metric: fact.count, of: STOPPED, eq: 0}, {metric: fact.count, of: CRASHED, eq: 0}]
+    ask: Что успевает сделать приложение при выкатке и не успевает при отключении питания?
+    missing: Пока не видно ни одного ухода.
+    show: "Останови первого штатно. В журнале посмотри, через сколько второй получил его раздел. Потом верни первого и обесточь."
+  - when: [{metric: consumer.running, of: worker-1, eq: 0}]
+    ask: Группа выжила. Хватит ли ей одного обработчика на следующую аварию?
+    missing: Первый обработчик сейчас не работает.
+    show: Верни первого.
+  - ask: Какой из двух уходов ты ещё не видел?
+    missing: "Нужны оба: штатный и внезапный. Сравни время в журнале."
+    show: "Останови, верни, обесточь, снова верни."
+solution: [{action: stop}, {action: back}, {action: kill}, {action: back}]
+traps:
+  - {why: "Штатная остановка не показывает паузу обнаружения", moves: [{action: stop}, {action: sale}, {action: back}]}
+code: |
+  spring.kafka.consumer.properties:
+    session.timeout.ms: 45000      # сколько ждать молчащего
+    heartbeat.interval.ms: 3000    # не больше трети от session.timeout
+    max.poll.interval.ms: 300000   # сколько можно обрабатывать между poll()
+debrief: |
+  Записи во время паузы не теряются, они ждут в разделе. Теряется время.
+  Короткий session.timeout быстрее находит мёртвых, но чаще принимает за них живых с долгой паузой GC. Зависшую обработку ловит другой таймер: max.poll.interval.ms.
+interview: Штатно закрытый консьюмер посылает LeaveGroup, и ребалансировка начинается сразу. Упавшего находят по session.timeout.ms без heartbeat, зависшего по max.poll.interval.ms. Обработка продолжается с последнего commit, поэтому возможны повторы.

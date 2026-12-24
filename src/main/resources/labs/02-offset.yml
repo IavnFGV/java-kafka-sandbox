@@ -1,0 +1,78 @@
+id: offset-bookmark
+order: 2
+title: Три записи с номером 0
+backlog: [2]
+replaces: topic-partition-offsets
+problem: |
+  Склад неверно посчитал заказы клиента Б. Ошибку исправили, надо пересчитать только их. В тикете написано: «перечитайте с offset 0».
+  Но записей с offset 0 в топике три, а заказы клиентов А и В второй раз трогать нельзя.
+task: Заставь склад заново прочитать заказы клиента Б и ничьи больше.
+world:
+  topics: [{id: orders, partitions: 3}]
+  producers: [{id: shop, title: Магазин}]
+  consumers: [{id: stock, title: Склад, group: stock, topics: [orders]}]
+  setup:
+    - send: {producer: shop, topic: orders, partition: 0, events: ["client-A CREATED 10", "client-A PAID 10"]}
+    - send: {producer: shop, topic: orders, partition: 1, events: ["client-B CREATED 20", "client-B PAID 20"]}
+    - send: {producer: shop, topic: orders, partition: 2, events: ["client-C CREATED 30", "client-C PAID 30"]}
+    - consumer.start: {consumer: stock}
+prediction:
+  question: Что однозначно указывает на одну запись?
+  options:
+    - {value: offset, label: "Offset"}
+    - {value: topic, label: "Топик и offset"}
+    - {value: full, label: "Топик, раздел и offset"}
+  answer: full
+  after: [{metric: group.repeats, of: stock, min: 1}]
+  why: Каждый раздел нумерует свои записи с нуля. Общей нумерации у топика нет.
+actions:
+  - id: stop
+    label: Остановить склад
+    why: Консьюмер выходит из группы. Закладки группы остаются в Kafka.
+    run: [{consumer.stop: {consumer: stock}}]
+  - id: rewind
+    label: Переставить закладку на начало
+    why: Меняет место, с которого группа продолжит чтение. Сами записи не меняются. Kafka не даст сделать это, пока группа работает.
+    ask:
+      - param: partition
+        label: Какой раздел
+        options: [{value: "0", label: "Раздел 0"}, {value: "1", label: "Раздел 1"}, {value: "2", label: "Раздел 2"}]
+    run: [{offsets.reset: {group: stock, topic: orders, to: earliest, partition: "${partition}"}}]
+  - id: rewind-all
+    label: Переставить закладки всех разделов
+    why: То же самое, но сразу для всего топика.
+    run: [{offsets.reset: {group: stock, topic: orders, to: earliest}}]
+  - id: start
+    label: Запустить склад
+    why: Группа продолжит с закладок, которые хранит Kafka.
+    run: [{consumer.start: {consumer: stock}}]
+goals:
+  - {id: redone, text: "Оба заказа клиента Б обработаны второй раз", check: [{metric: group.repeats, of: stock, key: client-B, eq: 2}]}
+  - {id: untouched, text: "Заказы клиентов А и В повторно не обрабатывались и склад работает", check: [{metric: group.repeats, of: stock, key: client-A, eq: 0}, {metric: group.repeats, of: stock, key: client-C, eq: 0}, {metric: consumer.running, of: stock, eq: 1}]}
+hints:
+  - when: [{metric: action.used, of: stop, eq: 0}]
+    ask: Кто сейчас двигает закладку склада? Можно ли переставить её у него под рукой?
+    missing: Склад ещё работает, и его закладка занята.
+    show: Сначала останови склад.
+  - when: [{metric: consumer.running, of: stock, eq: 0}, {metric: fact.count, of: OFFSETS, eq: 0}]
+    ask: Найди на схеме заказы клиента Б. Как называется место, где они лежат?
+    missing: Закладка всё ещё в конце, склад начнёт с новых записей.
+    show: Переставь закладку раздела 1 на начало.
+  - ask: Закладка переставлена. Кто теперь должен прочитать записи?
+    missing: "Проверь две вещи: склад запущен и сдвинут только раздел клиента Б. Если сдвинуты все, начни заново."
+    show: "Останови склад, переставь закладку раздела 1, запусти склад."
+solution: [{action: stop}, {action: rewind, with: {partition: "1"}}, {action: start}]
+traps:
+  - {why: "Работающей группе закладку не переставить", moves: [{action: rewind, with: {partition: "1"}}]}
+  - {why: "Повторятся заказы всех клиентов", moves: [{action: stop}, {action: rewind-all}, {action: start}]}
+code: |
+  # остановить приложение, затем:
+  kafka-consumer-groups.sh --bootstrap-server ... --group stock \
+    --topic orders:1 --reset-offsets --to-earliest --execute
+
+  // или из кода, внутри работающего слушателя
+  consumer.seek(new TopicPartition("orders", 1), 0);
+debrief: |
+  Адрес записи: топик, раздел, offset. Закладка (committed offset) своя у каждой пары «группа и раздел», и это номер следующей записи, а не последней прочитанной.
+  Чтобы перечитать, не нужно ничего отправлять заново: двигают закладку.
+interview: Offset уникален только внутри раздела. Committed offset хранится для группы и раздела и указывает на следующую запись к чтению. Сбросить его можно, когда в группе нет активных участников.

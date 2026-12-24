@@ -1,0 +1,158 @@
+{
+ "id": "static-member",
+ "order": 900,
+ "title": "static-member",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 2
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "a",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "config": {
+     "group.instance.id": "a"
+    }
+   },
+   {
+    "id": "b",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "config": {
+     "group.instance.id": "b"
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "second",
+   "label": "second",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "blink",
+   "label": "blink",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.stop": {
+      "consumer": "a"
+     }
+    },
+    {
+     "consumer.start": {
+      "consumer": [
+       "a"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'consumer.revoked', 'of': 'b', 'eq': 0}",
+   "check": [
+    {
+     "metric": "consumer.revoked",
+     "of": "b",
+     "eq": 0
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'consumer.partitions', 'of': 'a', 'eq': 1}",
+   "check": [
+    {
+     "metric": "consumer.partitions",
+     "of": "a",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'consumer.partitions', 'of': 'b', 'eq': 1}",
+   "check": [
+    {
+     "metric": "consumer.partitions",
+     "of": "b",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g3",
+   "text": "{'metric': 'fact.count', 'of': 'STOPPED', 'eq': 1}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "STOPPED",
+     "eq": 1
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "second"
+  },
+  {
+   "action": "blink"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

@@ -1,0 +1,85 @@
+id: poison-event
+order: 11
+title: Один кривой заказ остановил склад
+backlog: [38, 46, 49, 50, 54, 55]
+problem: |
+  Склад встал. Он снова и снова берёт один и тот же заказ, падает и начинает сначала. За ним копятся нормальные.
+  Предложили просто пропускать всё, что упало. Но рядом есть заказ, который падает из-за моргнувшей сети и со второй-третьей попытки проходит.
+task: Настрой обработку ошибок так, чтобы временные сбои пережидались, безнадёжный заказ не мешал остальным и не пропал бесследно.
+world:
+  database: true
+  topics: [{id: orders, partitions: 1}, {id: orders-dlt, partitions: 1}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: stock, title: Склад, group: stock, topics: [orders], behavior: {writesDb: true, attempts: 0, backoffMs: 400, giveUp: stop, dlt: orders-dlt}}
+  setup: [{consumer.start: {consumer: stock}}]
+prediction:
+  question: Склад бесконечно повторяет кривой заказ. Что с заказами за ним в том же разделе?
+  options:
+    - {value: wait, label: "Ждут"}
+    - {value: go, label: "Обрабатываются параллельно"}
+  answer: wait
+  after: [{metric: fact.count, of: RETRY, min: 3}]
+  why: Раздел читают по порядку. Пока запись не закончена, до следующей дело не дойдёт.
+actions:
+  - id: send
+    label: Прислать три заказа
+    why: "Первый моргнёт дважды и пройдёт. Второй испорчен навсегда. Третий нормальный."
+    uses: 1
+    run: [{send: {producer: shop, topic: orders, events: ["order-1 PAID 10 flaky=2", "order-2 PAID 20 poison", "order-3 PAID 30"]}}]
+  - id: policy
+    label: Настроить обработку ошибок
+    why: "Сколько всего попыток, считая первую, и что делать потом. orders-dlt это отдельный топик (dead letter topic), его разбирает человек."
+    ask:
+      - param: attempts
+        label: Сколько попыток
+        options: [{value: "1", label: "одна"}, {value: "3", label: "три"}, {value: "0", label: "сколько понадобится"}]
+      - param: after
+        label: Потом
+        options: [{value: stop, label: "остановить склад"}, {value: skip, label: "пропустить"}, {value: dlt, label: "отложить в orders-dlt"}]
+    run: [{consumer.config: {consumer: stock, behavior: {attempts: "${attempts}", giveUp: "${after}"}}}]
+  - id: start
+    label: Запустить склад, если он остановлен
+    why: Начнёт с последней закладки, то есть с необработанного заказа.
+    run: [{consumer.start: {consumer: stock}}]
+goals:
+  - {id: good, text: "Заказы 1 и 3 обработаны", check: [{metric: db.rows, of: stock, key: order-1, eq: 1}, {metric: db.rows, of: stock, key: order-3, eq: 1}]}
+  - {id: parked, text: "Заказ 2 лежит в orders-dlt, и кроме него там никого", check: [{metric: topic.records, of: orders-dlt, key: order-2, eq: 1}, {metric: topic.records, of: orders-dlt, eq: 1}]}
+  - {id: alive, text: "Склад работает и ни на чём не застрял", check: [{metric: consumer.running, of: stock, eq: 1}, {metric: topic.records, of: orders, min: 3}, {metric: group.unhandled, of: stock, topic: orders, eq: 0}]}
+hints:
+  - when: [{metric: topic.records, of: orders, eq: 0}]
+    ask: Все ли ошибки одинаковы? Какая пройдёт сама, а какая никогда?
+    missing: Заказов ещё нет. Пришли их и посмотри, на каком склад застрянет.
+    show: "Три попытки, потом orders-dlt. Затем пришли заказы."
+  - when: [{metric: topic.records, of: orders-dlt, min: 2}]
+    ask: Почему в отложенных оказался заказ, который прошёл бы сам?
+    missing: Попыток не хватило, чтобы переждать временный сбой.
+    show: "Начни заново: три попытки, потом orders-dlt."
+  - when: [{metric: fact.count, of: SKIPPED, min: 1}]
+    ask: Клиент спросит, где его заказ. Что ты ответишь?
+    missing: "Пропущенный заказ нигде не сохранён: закладка ушла дальше."
+    show: "Начни заново и вместо пропуска откладывай в orders-dlt."
+  - when: [{metric: consumer.running, of: stock, eq: 0}]
+    ask: Склад остановился сам. Кто теперь обработает третий заказ?
+    missing: Склад не работает.
+    show: "Настрой «три попытки, потом orders-dlt» и запусти склад."
+  - ask: Сколько раз есть смысл пробовать и куда деть то, что не получилось?
+    missing: Склад бесконечно повторяет заказ 2, заказ 3 ждёт за ним.
+    show: "Три попытки, потом orders-dlt."
+solution: [{action: policy, with: {attempts: "3", after: dlt}}, {action: send}]
+traps:
+  - {why: "Бесконечный повтор держит раздел", moves: [{action: send}]}
+  - {why: "Без повторов в DLT попадает и здоровый заказ", moves: [{action: policy, with: {attempts: "1", after: dlt}}, {action: send}]}
+  - {why: "Пропуск теряет заказ бесследно", moves: [{action: policy, with: {attempts: "3", after: skip}}, {action: send}]}
+code: |
+  @Bean
+  DefaultErrorHandler errors(KafkaTemplate<?, ?> template) {
+      var recoverer = new DeadLetterPublishingRecoverer(template);
+      var handler = new DefaultErrorHandler(recoverer, new FixedBackOff(400, 2)); // 1 попытка + 2 повтора
+      handler.addNotRetryableExceptions(ValidationException.class);               // сразу в DLT
+      return handler;
+  }
+debrief: |
+  Временную ошибку пережидают, постоянную откладывают. DLT не мусорка: на неё ставят оповещение и решают, что делать с записями.
+  Цена DLT: порядок. Если за отложенным событием идут другие события того же заказа, они обработаются без него.
+interview: Ошибки делят на временные (повтор с паузой) и постоянные (сразу в DLT). Повтор на месте блокирует раздел, retry-топик нет, но ломает порядок. DLT требует наблюдения и процедуры возврата.

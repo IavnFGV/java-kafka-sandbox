@@ -208,6 +208,13 @@ For current scope and remaining work, use [README](README.md), the
 - `ScenarioSourceReferenceTest` verifies that every configured source directory exists after package refactoring.
 - Future refinement: add node-level file and line references for producer, listener, tracker, and experiment classes.
 
+## Lab constructor (24 December 2026)
+
+- Scenarios used to be separate Java packages. A lab is now one YAML file executed by a shared engine of blocks and metrics.
+- A limited set of allowed actions is itself a hint; every lab has plausible wrong paths, and tests prove that they do not solve it.
+- Every Kafka client gets its own protocol-aware proxy, so a crash or a lost acknowledgement is real rather than drawn.
+- Keyless records stay in one partition until a batch fills up, so six small events prove nothing unless `batch.size` is reduced.
+
 ## Node-level source navigation
 
 - Replaced the shared package link in the node dialog with explicit references for

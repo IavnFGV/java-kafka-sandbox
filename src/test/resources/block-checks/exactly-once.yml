@@ -1,0 +1,175 @@
+{
+ "id": "exactly-once",
+ "order": 900,
+ "title": "exactly-once",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "database": true,
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   },
+   {
+    "id": "invoices",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "svc",
+    "group": "svc",
+    "topics": [
+     "orders"
+    ],
+    "behavior": {
+     "transactional": true,
+     "writesDb": true,
+     "emit": {
+      "CREATED": "invoices:INVOICE"
+     }
+    }
+   },
+   {
+    "id": "reader",
+    "group": "reader",
+    "topics": [
+     "invoices"
+    ],
+    "config": {
+     "isolation.level": "read_committed"
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "svc",
+       "reader"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "go",
+   "label": "go",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.crashAt": {
+      "consumer": "svc",
+      "at": "inside-transaction",
+      "record": 2
+     }
+    },
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a CREATED 1",
+       "b CREATED 1",
+       "c CREATED 1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "again",
+   "label": "again",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "svc"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'consumer.processed', 'of': 'reader', 'type': 'INVOICE', 'eq': 3}",
+   "check": [
+    {
+     "metric": "consumer.processed",
+     "of": "reader",
+     "type": "INVOICE",
+     "eq": 3
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'group.repeats', 'of': 'reader', 'eq': 0}",
+   "check": [
+    {
+     "metric": "group.repeats",
+     "of": "reader",
+     "eq": 0
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'db.duplicates', 'of': 'svc', 'eq': 1}",
+   "check": [
+    {
+     "metric": "db.duplicates",
+     "of": "svc",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g3",
+   "text": "{'metric': 'fact.count', 'of': 'CRASHED', 'eq': 1}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "CRASHED",
+     "eq": 1
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "go"
+  },
+  {
+   "action": "again"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

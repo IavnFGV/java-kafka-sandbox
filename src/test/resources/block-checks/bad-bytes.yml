@@ -1,0 +1,151 @@
+{
+ "id": "bad-bytes",
+ "order": 900,
+ "title": "bad-bytes",
+ "problem": "-",
+ "task": "-",
+ "world": {
+  "topics": [
+   {
+    "id": "orders",
+    "partitions": 1
+   },
+   {
+    "id": "dlt",
+    "partitions": 1
+   }
+  ],
+  "producers": [
+   {
+    "id": "p"
+   }
+  ],
+  "consumers": [
+   {
+    "id": "c",
+    "group": "g",
+    "topics": [
+     "orders"
+    ],
+    "behavior": {
+     "deserializer": "throwing",
+     "giveUp": "dlt",
+     "dlt": "dlt"
+    }
+   }
+  ]
+ },
+ "actions": [
+  {
+   "id": "start",
+   "label": "start",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.start": {
+      "consumer": [
+       "c"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "go",
+   "label": "go",
+   "why": "проверка",
+   "run": [
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "a X"
+      ],
+      "raw": "не json"
+     }
+    },
+    {
+     "send": {
+      "producer": "p",
+      "topic": "orders",
+      "events": [
+       "b PAID 1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "fix",
+   "label": "fix",
+   "why": "проверка",
+   "run": [
+    {
+     "consumer.config": {
+      "consumer": "c",
+      "behavior": {
+       "deserializer": "tolerant"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "g0",
+   "text": "{'metric': 'fact.count', 'of': 'STUCK', 'eq': 1}",
+   "check": [
+    {
+     "metric": "fact.count",
+     "of": "STUCK",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g1",
+   "text": "{'metric': 'topic.records', 'of': 'dlt', 'eq': 1}",
+   "check": [
+    {
+     "metric": "topic.records",
+     "of": "dlt",
+     "eq": 1
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "text": "{'metric': 'consumer.processed', 'of': 'c', 'eq': 1}",
+   "check": [
+    {
+     "metric": "consumer.processed",
+     "of": "c",
+     "eq": 1
+    }
+   ]
+  }
+ ],
+ "hints": [
+  {
+   "ask": "-",
+   "missing": "-",
+   "show": "-"
+  }
+ ],
+ "code": "-",
+ "solution": [
+  {
+   "action": "start"
+  },
+  {
+   "action": "go"
+  },
+  {
+   "action": "fix"
+  }
+ ],
+ "debrief": "-",
+ "interview": "-"
+}

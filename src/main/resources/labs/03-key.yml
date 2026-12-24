@@ -1,0 +1,70 @@
+id: key-keeps-together
+order: 3
+title: Отгрузили до оплаты
+backlog: [10]
+replaces: key-partitioning
+problem: |
+  События одного заказа читают разные экземпляры доставки, и «отгружен» иногда обрабатывается раньше, чем «оплачен».
+  В топике три раздела. Отправитель не думал о ключе сообщения.
+task: Выбери ключ, при котором события одного заказа всегда идут друг за другом, а разные заказы всё же делят нагрузку между разделами.
+world:
+  topics: [{id: orders, partitions: 3}]
+  producers: [{id: shop, title: Магазин, config: {batch.size: 100}}]
+  consumers:
+    - {id: delivery-1, title: Доставка 1, group: delivery, topics: [orders]}
+    - {id: delivery-2, title: Доставка 2, group: delivery, topics: [orders]}
+  setup: [{consumer.start: {consumer: [delivery-1, delivery-2]}}]
+prediction:
+  question: Как Kafka выбирает раздел для записи с ключом?
+  options:
+    - {value: hash, label: "По хешу ключа: одинаковый ключ, один раздел"}
+    - {value: round, label: "По кругу: каждая следующая запись в следующий раздел"}
+    - {value: load, label: "В самый свободный раздел"}
+  answer: hash
+  after: [{metric: topic.records, of: orders, min: 6}]
+  why: Продюсер считает хеш ключа и берёт остаток от числа разделов. Смысла ключа он не знает.
+actions:
+  - id: no-key
+    label: Отправить без ключа
+    why: Раздел выберет сам продюсер. О том, какие события связаны, он ничего не знает.
+    run: [{send: {producer: shop, topic: orders, events: ["- CREATED", "- PAID", "- SHIPPED", "- CREATED", "- PAID", "- SHIPPED"]}}]
+  - id: event-key
+    label: "Ключ: номер события"
+    why: Номер события уникален. Посмотри, где окажутся соседние шаги одного заказа.
+    run: [{send: {producer: shop, topic: orders, events: ["event-1 CREATED", "event-2 PAID", "event-3 SHIPPED", "event-4 CREATED", "event-5 PAID", "event-6 SHIPPED"]}}]
+  - id: shop-key
+    label: "Ключ: название магазина"
+    why: "Все события этого магазина получат ключ main-shop. Посмотри, кто их будет читать."
+    run: [{send: {producer: shop, topic: orders, events: ["main-shop CREATED", "main-shop PAID", "main-shop SHIPPED", "main-shop CREATED", "main-shop PAID", "main-shop SHIPPED"]}}]
+  - id: order-key
+    label: "Ключ: номер заказа"
+    why: "Ключи вида order-42. Посмотри, что стало с порядком и с нагрузкой."
+    run: [{send: {producer: shop, topic: orders, events: ["order-42 CREATED", "order-70 CREATED", "order-42 PAID", "order-15 CREATED", "order-42 SHIPPED", "order-70 PAID"]}}]
+goals:
+  - {id: together, text: "Три события заказа 42 лежат в одном разделе", check: [{metric: topic.records, of: orders, key: order-42, min: 3}, {metric: topic.partitionsUsed, of: orders, key: order-42, eq: 1}]}
+  - {id: spread, text: "Обе доставки получили работу по заказам: 42 и 70 лежат в разных местах", check: [{metric: topic.partitionsUsed, of: orders, key: order-70, eq: 1}, {metric: group.outOfOrder, of: delivery, eq: 0}, {metric: consumer.processed, of: delivery-1, min: 1}, {metric: consumer.processed, of: delivery-2, min: 1}]}
+hints:
+  - when: [{metric: topic.records, of: orders, eq: 0}]
+    ask: Что общего у событий, порядок которых для тебя важен?
+    missing: Пока нет ни одной записи. Отправь любой вариант и посмотри, как легли события.
+    show: "Общее у них номер заказа. Он и должен быть ключом."
+  - when: [{metric: topic.records, of: orders, key: main-shop, min: 1}]
+    ask: Порядок сохранился. А сколько доставок сейчас занято?
+    missing: Все события в одном разделе, второй экземпляр бесполезен.
+    show: "Возьми ключ «номер заказа»: порядок нужен внутри заказа, а не на весь магазин."
+  - ask: Посмотри, в каких разделах лежат CREATED, PAID и SHIPPED одного заказа. Кто их прочитает первым?
+    missing: "Нужно свойство, которое одинаково у связанных событий и различается у несвязанных."
+    show: "Отправь с ключом «номер заказа»."
+solution: [{action: order-key}]
+traps:
+  - {why: "Без ключа события одного заказа расходятся", moves: [{action: no-key}]}
+  - {why: "Уникальный ключ ничего не связывает", moves: [{action: event-key}]}
+  - {why: "Общий ключ хранит порядок ценой всей параллельности", moves: [{action: shop-key}]}
+code: |
+  kafkaTemplate.send("orders", event.orderId(), event);
+  //                 топик     ключ             значение
+debrief: |
+  Ключ отвечает на вопрос «что нельзя обрабатывать одновременно». Слишком мелкий ключ теряет порядок, слишком крупный убивает параллельность.
+  Правило «ключ и раздел» держится, пока не меняется число разделов.
+interview: Раздел выбирается по хешу ключа. Ключом берут идентификатор сущности, для которой важен порядок. Без ключа записи распределяет сам продюсер, и порядок между ними не гарантирован.
+limits: "Без ключа продюсер меняет раздел, когда наполнится пакет. Здесь пакет уменьшен, чтобы это было видно на шести событиях. С обычными настройками они могли бы случайно лечь рядом."

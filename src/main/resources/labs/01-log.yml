@@ -1,0 +1,75 @@
+id: log-not-queue
+order: 1
+title: Почта лежит, а магазин продаёт
+backlog: [1]
+replaces: trade-flow
+problem: |
+  Магазин после каждого заказа сам вызывал сервис писем. Сегодня письма не работают, и вместе с ними встали продажи.
+  Команда поставила между ними Kafka. Проверь, стало ли лучше.
+task: Прими два заказа, пока письма выключены, и сделай так, чтобы письма ушли по всем заказам. Потом подключи аналитику, про которую вспомнили только сейчас.
+world:
+  topics: [{id: orders, partitions: 1}]
+  producers: [{id: shop, title: Магазин}]
+  consumers:
+    - {id: mail, title: Письма, group: mail, topics: [orders]}
+    - {id: analytics, title: Аналитика, group: analytics, topics: [orders]}
+prediction:
+  question: Письма выключены, магазин отправляет заказ. Что будет?
+  options:
+    - {value: error, label: "Магазин получит ошибку"}
+    - {value: wait, label: "Магазин будет ждать, пока письма оживут"}
+    - {value: stored, label: "Магазин сразу продолжит, событие останется в Kafka"}
+  answer: stored
+  after: [{metric: send.acked, min: 1}]
+  why: Продюсер ждёт ответа только от брокера. Кто и когда прочитает запись, он не знает.
+actions:
+  - id: order
+    label: Принять заказ
+    why: Магазин записывает событие в топик и ждёт подтверждения от брокера, а не от читателей.
+    run: [{send: {producer: shop, topic: orders, events: ["order-1 CREATED 100"]}}]
+  - id: mail-on
+    label: Включить письма
+    why: Сервис подключается к топику и читает с того места, где остановился. Если ещё не читал, то с начала.
+    run: [{consumer.start: {consumer: mail}}]
+  - id: mail-off
+    label: Выключить письма
+    why: Сервис уходит. Топик от этого не меняется.
+    run: [{consumer.stop: {consumer: mail}}]
+  - id: analytics-on
+    label: Включить аналитику
+    why: Второй независимый читатель того же топика.
+    run: [{consumer.start: {consumer: analytics}}]
+goals:
+  - {id: sold, text: "Два заказа приняты, пока письма не отправлены ни по одному", once: true, check: [{metric: send.acked, min: 2}, {metric: consumer.processed, of: mail, eq: 0}]}
+  - {id: mailed, text: "Письма обработали все заказы", check: [{metric: group.processed, of: mail, min: 2}, {metric: group.unprocessed, of: mail, topic: orders, eq: 0}]}
+  - {id: history, text: "Аналитика увидела все заказы, даже те, что письма уже прочитали", check: [{metric: group.processed, of: analytics, min: 2}, {metric: group.unprocessed, of: analytics, topic: orders, eq: 0}]}
+hints:
+  - when: [{metric: send.acked, max: 1}]
+    ask: Кого именно ждёт магазин, когда отправляет событие?
+    missing: Пока не видно, что магазин работает без писем. Нужны два заказа при выключенных письмах.
+    show: Дважды прими заказ, ничего не включая.
+  - when: [{metric: consumer.processed, of: mail, eq: 0}]
+    ask: Заказы лежат в топике. Что должно измениться, чтобы письма их увидели?
+    missing: Никто ещё не читает топик.
+    show: Включи письма. Они прочитают накопленное с начала.
+  - ask: Письма уже прочитали записи. Исчезли ли они из топика?
+    missing: Аналитика ещё не подключена.
+    show: Включи аналитику и сравни записи в топике до и после.
+solution: [{action: order}, {action: order}, {action: mail-on}, {action: analytics-on}]
+traps:
+  - {why: "Если письма включены заранее, не видно, что магазин от них не зависит", moves: [{action: mail-on}, {action: order}, {action: order}, {action: analytics-on}]}
+code: |
+  // магазин
+  kafkaTemplate.send("orders", orderId, event).get();   // ждём брокера, а не письма
+
+  // письма
+  @KafkaListener(topics = "orders", groupId = "mail")
+  void on(OrderEvent event) { ... }
+
+  // аналитика: другая группа, те же записи
+  @KafkaListener(topics = "orders", groupId = "analytics")
+  void on(OrderEvent event) { ... }
+debrief: |
+  Kafka хранит журнал, а не раздаёт задания. Прочитанная запись остаётся на месте, у каждой группы своя закладка.
+  Поэтому сервис может лежать, а новый читатель может прийти позже и увидеть прошлое. Записи живут, пока их не удалит retention.
+interview: В очереди сообщение обычно исчезает после обработки. Топик Kafka хранит записи заданное время, и каждая группа читает их независимо, со своего offset.

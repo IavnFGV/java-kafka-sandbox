@@ -1,0 +1,70 @@
+id: silent-loss
+order: 13
+title: Датчик рапортует, данных нет
+backlog: [5]
+problem: |
+  По отчёту датчика отправлены все измерения, ошибок ноль. В топике одного не хватает. Для температуры в офисе это терпимо.
+  Но на ту же библиотеку перевели пожарную сигнализацию.
+task: Подбери acks, при котором пожарный сигнал не пропадёт незаметно, даже если сеть потеряет запрос.
+world:
+  topics: [{id: signals, partitions: 1}]
+  producers: [{id: sensor, title: Датчик, config: {acks: "0"}}]
+  consumers: [{id: guard, title: Охрана, group: guard, topics: [signals]}]
+  setup: [{consumer.start: {consumer: guard}}]
+prediction:
+  question: "acks=0, а запрос потерялся в сети. Что вернёт send()?"
+  options:
+    - {value: ok, label: "Успех"}
+    - {value: error, label: "Ошибку"}
+    - {value: retry, label: "Повторит сам и вернёт успех"}
+  answer: ok
+  after: [{metric: fact.count, of: REQUEST_LOST, min: 1}]
+  why: "При acks=0 продюсер не ждёт ответа. Отдал байты сети и считает дело сделанным."
+actions:
+  - id: acks
+    label: Выбрать acks
+    why: Чьё подтверждение ждать, прежде чем считать запись отправленной.
+    ask:
+      - param: acks
+        label: acks
+        options: [{value: "0", label: "0: ничьё"}, {value: "1", label: "1: лидера раздела"}, {value: all, label: "all: лидера и синхронных копий"}]
+    run: [{producer.config: {producer: sensor, config: {acks: "${acks}"}}}]
+  - id: calm
+    label: Отправить температуру
+    why: Обычное измерение, сеть исправна.
+    run: [{send: {producer: sensor, topic: signals, events: ["office TEMPERATURE 22"]}}]
+  - id: fire
+    label: Отправить «пожар», сеть потеряет запрос
+    why: Первая попытка не дойдёт до брокера.
+    uses: 1
+    run:
+      - send: {producer: sensor, topic: signals, events: ["office TEMPERATURE 23"]}
+      - network: {client: sensor, mode: lose-request, count: 1}
+      - send: {producer: sensor, topic: signals, events: ["office FIRE 90"]}
+goals:
+  - {id: trouble, text: "Сеть действительно потеряла запрос", check: [{metric: fact.count, of: REQUEST_LOST, min: 1}]}
+  - {id: heard, text: "Охрана получила сигнал о пожаре", check: [{metric: group.processed, of: guard, type: FIRE, eq: 1}]}
+  - {id: honest, text: "Нет отправок, о пропаже которых датчик не знает", check: [{metric: send.acked, min: 2}, {metric: send.lostSilently, of: signals, eq: 0}]}
+hints:
+  - when: [{metric: send.lostSilently, of: signals, min: 1}]
+    ask: Почему датчик не повторил отправку?
+    missing: "Датчик не ждал ответа, поэтому не узнал о пропаже."
+    show: "Начни заново, выбери acks=all и отправь «пожар»."
+  - ask: Откуда датчик узнает, что запрос не дошёл?
+    missing: "Сейчас acks=0. Проверь, что будет при потере, или сразу поменяй."
+    show: "Выбери acks=all, затем отправь «пожар»."
+solution: [{action: acks, with: {acks: all}}, {action: fire}]
+traps:
+  - {why: "acks=0 теряет молча", moves: [{action: fire}]}
+code: |
+  spring.kafka.producer.acks: all
+
+  // результат надо проверять, иначе об ошибке никто не узнает
+  kafkaTemplate.send("signals", signal).whenComplete((result, error) -> {
+      if (error != null) alarm("сигнал не доставлен", error);
+  });
+debrief: |
+  Без ожидания ответа нет ни повторов, ни ошибок. acks=0 годится там, где потеря одной записи ничего не стоит.
+  acks=1 спасёт и здесь, но не переживёт гибель лидера сразу после ответа. acks=all ждёт синхронные копии, и вместе с min.insync.replicas это основа надёжной записи.
+interview: "acks=0 не ждёт никого, acks=1 ждёт лидера, acks=all ждёт все синхронные реплики. Надёжная запись: acks=all, replication.factor 3, min.insync.replicas 2."
+limits: "На одном брокере acks=1 и acks=all ведут себя одинаково. Разницу покажет задача с тремя брокерами, её пока нет."
