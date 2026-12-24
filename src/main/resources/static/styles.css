@@ -648,6 +648,29 @@ button:disabled {
     cursor: pointer;
 }
 
+/* Wide screens: explanation beside the graph, and the graph takes the height left above the timeline. */
+@media (min-width: 1700px) {
+    .page { width: calc(100% - 48px); padding: 20px 0 24px; }
+    .workspace { margin-top: 16px; }
+    .visualizer-column > .panel:first-child {
+        display: grid;
+        grid-template-columns: minmax(340px, 1fr) minmax(0, 2.8fr);
+        grid-template-rows: auto 1fr;
+        gap: 18px 24px;
+        align-items: start;
+    }
+    .panel > .panel-header { grid-column: 1; grid-row: 1; }
+    .panel > .scenario-inputs { grid-column: 1; grid-row: 2; margin-top: 0; grid-template-columns: minmax(0, 1fr); }
+    .panel > .graph-shell { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+    #graph { height: max(420px, calc(100vh - 460px)); }
+    .scenario-list-panel { max-height: calc(100vh - 230px); overflow-y: auto; }
+}
+
+@media (min-width: 2600px) {
+    .workspace { grid-template-columns: 600px minmax(0, 1fr); }
+    .scenario-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 760px) {
     .timeline-heading {
         align-items: flex-start;

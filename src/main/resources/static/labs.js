@@ -107,15 +107,15 @@ async function openLab(id) {
       <div class="stack intro">
         <section class="panel"><h2>Что случилось</h2><p class="prose">${esc(lab.problem.trim())}</p></section>
         <section class="panel"><h2>Задача</h2><p>${esc(lab.task)}</p></section>
-        <section class="panel" id="predict" ${lab.prediction ? "" : "hidden"}></section>
         <section class="panel"><h2>Цели</h2><ul class="goals" id="goals"></ul></section>
+        <section class="panel" id="predict" ${lab.prediction ? "" : "hidden"}></section>
         <details class="panel"><summary>Что значат слова</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
         ${lab.limits ? `<p class="small muted">Чего здесь не видно: ${esc(lab.limits)}</p>` : ""}
       </div>
       <div class="stack view">
         <section class="panel solved" id="solved" tabindex="-1" hidden></section>
-        <section class="panel"><div class="status" id="status" role="status"></div><div class="world" id="world"></div></section>
-        <section class="panel"><h2>Журнал</h2><ol class="journal" id="journal"></ol></section>
+        <section class="panel scheme"><div class="status" id="status" role="status"></div><div class="world" id="world"></div></section>
+        <section class="panel log"><h2>Журнал</h2><ol class="journal" id="journal"></ol></section>
       </div>
       <div class="stack do">
         <section class="panel"><h2>Что можно сделать</h2><p class="small muted">Ошибаться полезно: сломай, посмотри журнал и начни заново.</p><div class="actions" id="actions"></div></section>
@@ -161,8 +161,13 @@ function absorb(state) {
   renderPrediction(state);
   renderActions(state);
   renderWorld(state);
+  const wasSolved = !document.getElementById("solved").hidden;
   if (fresh.length) renderJournal(fresh);
   renderSolved(state);
+  if (state.solved && !wasSolved) { // the outcome takes room from the journal, so keep the last lines in view
+    const journal = document.getElementById("journal");
+    journal.scrollTop = journal.scrollHeight;
+  }
 }
 
 function update(id, html) {
