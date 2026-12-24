@@ -68,6 +68,18 @@ public class LabController {
         return ResponseEntity.accepted().build();
     }
 
+    @PostMapping("/sessions/{id}/steps/{step}/answer")
+    public ResponseEntity<Void> answer(@PathVariable String id, @PathVariable String step, @RequestBody Map<String, String> body) {
+        service.session(id).answer(step, body.get("choice"));
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/sessions/{id}/steps/{step}/next")
+    public ResponseEntity<Void> next(@PathVariable String id, @PathVariable String step) {
+        service.session(id).nextStep(step);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/sessions/{id}/prediction")
     public ResponseEntity<Void> predict(@PathVariable String id, @RequestBody Map<String, String> body) {
         service.session(id).predict(body.get("choice"));

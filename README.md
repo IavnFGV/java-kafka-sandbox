@@ -17,6 +17,8 @@ Three levels of help are available: a leading question, what is missing, and the
 
 ![Lab about a double charge](docs/images/lab-double-charge.png)
 
+Lab 1 is a guided story: one situation at a time, a decision, an experiment, an explanation. The other labs still use the free-form screen shown above.
+
 There are **15 labs**. They cover every scenario below except 001, plus duplicate processing, poison events, lost acknowledgements, `acks`, transactions, and the outbox pattern.
 The "100 вопросов" page holds a scenario design for each backlog question and shows which ones are playable, which can be assembled now, and which need a new block.
 Labs are plain YAML files; see [the constructor guide (RU)](docs/constructor.ru.md).

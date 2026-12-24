@@ -2,6 +2,7 @@ package io.drozda.sandbox.lab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -39,6 +40,10 @@ class LabPlaythroughTest {
         }
         for (LabDefinition lab : labs) {
             if (!only.isEmpty() && !List.of(only.split(",")).contains(lab.id())) continue;
+            if (!lab.steps().isEmpty()) {
+                tests.add(DynamicTest.dynamicTest(lab.id() + ": история", () -> walk(lab)));
+                continue;
+            }
             tests.add(DynamicTest.dynamicTest(lab.id() + ": решение", () -> play(lab, lab.solution(), true)));
             lab.traps().forEach(trap -> tests.add(DynamicTest.dynamicTest(lab.id() + ": ловушка «" + trap.why() + "»",
                     () -> play(lab, trap.moves(), false))));
@@ -59,6 +64,36 @@ class LabPlaythroughTest {
                 await(session);
             }
             assertEquals(solves, session.solved(), () -> "достигнуты цели " + session.achieved() + "\n" + journal(session));
+        } finally {
+            session.close();
+        }
+    }
+
+    /** Tries every wrong decision first: it must be shown on the broker and must not let the learner pass. */
+    private void walk(LabDefinition lab) throws InterruptedException {
+        LabSession session = new LabSession("t" + Long.toHexString(System.nanoTime()), lab, BOOTSTRAP, blocks);
+        try {
+            session.begin();
+            await(session);
+            assertTrue(session.ready(), () -> "мир не построился: " + journal(session));
+            for (LabDefinition.Step step : lab.steps()) {
+                assertFalse(session.solved(), "решена раньше времени");
+                assertThrows(IllegalStateException.class, () -> session.nextStep(step.id()), "шаг пройден без ответа");
+                if (step.retry()) {
+                    for (LabDefinition.StepOption option : step.options()) {
+                        if (option.value().equals(step.answer())) continue;
+                        session.answer(step.id(), option.value());
+                        await(session);
+                        assertTrue(session.stepProved(), () -> step.id() + "/" + option.value() + ": опыт не подтвердил текст\n" + journal(session));
+                        assertFalse(session.stepPassed(), step.id() + ": пройден с неверным решением");
+                    }
+                }
+                session.answer(step.id(), step.answer());
+                await(session);
+                assertTrue(session.stepPassed(), () -> step.id() + ": опыт не подтвердил объяснение\n" + journal(session));
+                session.nextStep(step.id());
+            }
+            assertTrue(session.solved());
         } finally {
             session.close();
         }

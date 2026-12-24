@@ -113,6 +113,14 @@ public class BlockLibrary {
                         param("crash", "flag", false, "упасть посередине")), this::saveOrder);
         add("outbox.relay", "База", "Запустить перекладчик outbox", "Читает неотправленные строки, публикует, отмечает. crash: падает после отправки, но до отметки.",
                 List.of(producer(), topic(true), param("crash", "flag", false, "упасть до отметки")), this::relay);
+        add("service.call", "Без Kafka", "Вызвать сервисы напрямую", "Отправитель по HTTP зовёт сервисы по очереди и ждёт каждый. Один не ответил за 2 секунды: заказ не принят, следующие о нём не узнают.",
+                List.of(producer(), param("services", "service", true, "кого звать, по порядку"), param("events", "list", true, "строки событий")), this::callServices);
+        add("service.hang", "Без Kafka", "Подвесить сервис", "Сервис принимает запрос и молчит.",
+                List.of(param("service", "service", true, "сервис"), param("on", "flag", true, "true: завис, false: снова отвечает")), (session, args) -> {
+                    DirectService service = session.service(args.text("service"));
+                    service.hang(args.flag("on", true));
+                    session.fact("SERVICE", service.def.id(), service.hung() ? "завис: запросы принимает, но не отвечает" : "снова отвечает", service.hung() ? "bad" : "good");
+                });
         add("wait", "Время", "Подождать", "Ничего не делает заданное время.", List.of(param("ms", "number", true, "мс")),
                 (session, args) -> session.pause(args.number("ms", 0)));
     }
@@ -230,6 +238,29 @@ public class BlockLibrary {
         }
         session.recordSent(new LabSession.Sent(topic, event.id(), false, (System.nanoTime() - started) / 1_000_000));
         return false;
+    }
+
+    private void callServices(LabSession session, Args args) throws InterruptedException {
+        String caller = args.text("producer");
+        for (String line : args.list("events")) {
+            LabEvent order = session.nextEvent(line, Map.of());
+            boolean accepted = true;
+            for (String name : args.list("services")) {
+                DirectService service = session.service(name);
+                long started = System.nanoTime();
+                try {
+                    service.call(order.key());
+                    session.fact("CALLED", name, "получил " + order.key(), "good");
+                } catch (java.io.IOException exception) {
+                    session.fact("CALL_FAILED", caller, "ждал ответа «" + service.def.title() + "» " + (System.nanoTime() - started) / 1_000_000
+                            + " мс и не дождался", "bad");
+                    accepted = false;
+                    break;
+                }
+            }
+            session.fact(accepted ? "ORDER_OK" : "ORDER_LOST", caller, accepted ? order.key() + ": клиент видит «Заказ принят»"
+                    : order.key() + ": клиент видит ошибку, заказ потерян", accepted ? "good" : "bad");
+        }
     }
 
     private void tombstone(LabSession session, Args args) throws Exception {

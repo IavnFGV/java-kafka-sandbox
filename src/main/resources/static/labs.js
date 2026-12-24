@@ -98,6 +98,7 @@ async function openLab(id) {
   if (!lab) throw new Error("такой задачи нет");
   const state = await post(`/${id}/sessions`);
   current = { id: state.id, lab, labs, facts: [], seen: 0, state, known: new Set(), choices: {}, openWhy: new Set() };
+  if (lab.steps.length) return openStory(lab, state);
   page.innerHTML = `
     <div class="lab-head">
       <h1>${lab.order}. ${esc(lab.title)}</h1>
@@ -156,6 +157,7 @@ function absorb(state) {
   current.facts.push(...fresh);
   if (fresh.length) current.seen = fresh[fresh.length - 1].seq;
   current.state = state;
+  if (current.lab.steps.length) return renderStory(state, fresh);
   renderStatus(state);
   renderGoals(state);
   renderPrediction(state);
@@ -262,13 +264,129 @@ async function act(id) {
 }
 
 async function hint(level) {
+  const step = current.state.step?.id;
   try {
     const help = await api(`/sessions/${current.id}/hints/${level}`);
+    if (step !== current?.state.step?.id) return;
     document.getElementById("hint").innerHTML = `<div class="hint-out"><p>${esc(help.text)}</p>
       ${help.unmet?.length ? `<p class="small">Ещё не достигнуто:</p><ul>${help.unmet.map((text) => `<li>${esc(text)}</li>`).join("")}</ul>` : ""}
       ${help.moves ? `<p class="small">Полное решение с чистого старта:</p><ol>${help.moves.map((text) => `<li>${esc(text)}</li>`).join("")}</ol>
         <p class="small">Как это выглядит в коде:</p><pre>${esc(help.code.trim())}</pre>` : ""}</div>`;
   } catch (error) { fail(error); }
+}
+
+// --- guided story: one step at a time ---
+
+function openStory(lab, state) {
+  page.innerHTML = `
+    <div class="lab-head">
+      <h1>${lab.order}. ${esc(lab.title)}</h1>
+      <button class="btn" id="restart">Начать заново</button>
+    </div>
+    <ol class="progress" id="progress" aria-label="Шаги"></ol>
+    <div class="story">
+      <section class="panel tell"><div id="tell" tabindex="-1"></div><div id="outcome" aria-live="polite"></div><div id="hint" aria-live="polite"></div></section>
+      <div class="stack">
+        <section class="panel"><div class="status" id="status" role="status"></div><div class="world" id="world"></div></section>
+        <details class="panel"><summary>Журнал: что происходило по секундам</summary><ol class="journal" id="journal"></ol></details>
+        <details class="panel"><summary>Что значат слова</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
+      </div>
+    </div>`;
+  document.getElementById("restart").addEventListener("click", route);
+  absorb(state);
+  schedule();
+}
+
+function renderStory(state, fresh) {
+  const { steps } = current.lab;
+  const step = state.step;
+  update("progress", steps.map((title, i) => `<li class="${i < state.stepIndex ? "past" : ""}" ${i === state.stepIndex ? "aria-current=\"step\"" : ""}><span>${i + 1}</span>${esc(title)}</li>`).join(""));
+  const failed = !state.running && !state.ready;
+  update("status", state.running ? `<span class="spin"></span>${state.running === "setup" ? "Готовлю систему" : "Опыт идёт на настоящей системе"}`
+    : failed ? "Не удалось подготовить задачу. Проверь, что Kafka запущена, и начни заново." : "Так система выглядит сейчас");
+  if (step) current.show = step.show;
+  // A reader outside the current scene appears only while it is really running.
+  const shown = (list) => list.filter((item) => current.show.includes(item.id));
+  renderWorld({ ...state, producers: shown(state.producers), topics: shown(state.topics), services: shown(state.services),
+    consumers: state.consumers.filter((item) => current.show.includes(item.id) && !hasTwin(state, item) || item.status !== "STOPPED") });
+  if (fresh.length) renderJournal(fresh);
+  if (step) renderStep(state, step);
+  else renderEnding(state);
+}
+
+const hasTwin = (state, item) => state.consumers.some((other) => other !== item && other.title === item.title && other.status !== "STOPPED");
+
+function renderStep(state, step) {
+  const key = `${state.stepIndex}`;
+  const fresh = document.getElementById("tell").dataset.step !== key;
+  const locked = Boolean(state.running) || !state.ready || step.passed || (step.finished && !step.proved);
+  const picked = current.pick?.step === step.id ? current.pick.value : step.choice;
+  const changed = update("tell", `<p class="small muted">Шаг ${state.stepIndex + 1} из ${current.lab.steps.length}</p><h2>${esc(step.title)}</h2>
+    <p class="prose">${esc(step.story.trim())}</p>
+    <fieldset class="choices" ${locked ? "disabled" : ""}><legend>${esc(step.question)}</legend>
+      ${step.options.map((option) => `<label class="choice"><input type="radio" name="choice" value="${esc(option.value)}" ${picked === option.value ? "checked" : ""}><span>${esc(option.label)}</span></label>`).join("")}
+    </fieldset>
+    ${step.passed || (step.finished && !step.proved) ? "" : `<button class="btn main" id="check" ${locked ? "disabled" : ""}>${state.running && step.choice ? "Проверяю" : step.experiment ? "Проверить на системе" : "Ответить"}</button>
+      <div class="help"><button class="btn" data-hint="ask">Задай наводящий вопрос</button><button class="btn" data-hint="missing">Подскажи, чего не хватает</button><button class="btn" data-hint="show">Покажи решение</button></div>`}`);
+  if (changed) {
+    const root = document.getElementById("tell");
+    root.dataset.step = key;
+    root.querySelectorAll("[name=choice]").forEach((input) => input.addEventListener("change", () => { current.pick = { step: step.id, value: input.value }; }));
+    root.querySelector("#check")?.addEventListener("click", () => answer(step.id));
+    root.querySelectorAll("[data-hint]").forEach((button) => button.addEventListener("click", () => hint(button.dataset.hint)));
+    if (fresh) {
+      document.getElementById("hint").innerHTML = "";
+      if (state.stepIndex) {
+        root.focus({ preventScroll: true });
+        document.getElementById("progress").scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+  let html = "";
+  if (step.finished && !step.proved) {
+    html = `<div class="verdict miss"><b>Опыт прошёл не так, как должен</b><p>Система ответила неожиданно, поэтому объяснять нечего. Проверь, что Kafka запущена, и начни заново. Подробности в журнале.</p></div>`;
+  } else if (step.finished) {
+    const title = step.correct ? "Верно" : !step.decision ? "На деле иначе" : step.tried ? "Посмотри, что вышло" : step.experiment || state.stepIndex + 1 < current.lab.steps.length ? "Есть вариант лучше" : "Не совсем";
+    html = `<div class="verdict ${step.correct ? "" : "miss"}"><b>${title}</b>${step.reply ? `<p>${esc(step.reply)}</p>` : ""}</div>
+      ${step.passed ? `<h3>Почему так</h3><p class="prose">${esc(step.explain.trim())}</p><button class="btn main" id="next">${state.stepIndex + 1 < current.lab.steps.length ? "Дальше" : "К выводу"}</button>` : ""}`;
+  }
+  if (update("outcome", html) && html) {
+    document.getElementById("hint").innerHTML = "";
+    document.getElementById("next")?.addEventListener("click", () => advance(step.id));
+    document.getElementById("outcome").scrollIntoView({ block: "nearest" });
+  }
+}
+
+async function answer(step) {
+  const choice = current.pick?.step === step ? current.pick.value : current.state.step.choice;
+  if (!choice) return fail(new Error("Сначала выбери ответ"));
+  document.getElementById("hint").innerHTML = "";
+  toast.hidden = true;
+  await move(`/sessions/${current.id}/steps/${step}/answer`, { choice });
+}
+
+const advance = (step) => move(`/sessions/${current.id}/steps/${step}/next`);
+
+async function move(path, body) {
+  try {
+    await post(path, body);
+    clearTimeout(pollTimer);
+    await refresh();
+    schedule();
+  } catch (error) { fail(error); }
+}
+
+function renderEnding(state) {
+  markSolved(state.labId);
+  const next = nextLab(state.labId);
+  if (!update("tell", `<h2 class="done">Готово: что запомнить</h2><p class="prose">${esc(state.debrief.trim())}</p>
+    <h3>Как ответить на собеседовании</h3><p>${esc(state.interview)}</p>
+    <h3>Как это выглядит в коде</h3><pre>${esc(state.code.trim())}</pre>
+    ${next ? `<p><a href="#/labs/${esc(next.id)}">Следующая задача: ${esc(next.title)}</a></p>` : ""}`)) return;
+  update("outcome", "");
+  document.getElementById("hint").innerHTML = "";
+  document.getElementById("tell").focus({ preventScroll: true });
+  document.getElementById("progress").scrollIntoView({ block: "nearest" });
 }
 
 // --- world ---
@@ -288,11 +406,12 @@ function renderWorld(state) {
   });
   const arrived = [];
   const html = `
-    <div class="line">${state.producers.map((item) => `<div class="box"><h3>${esc(item.title || item.id)}<span class="pill ${item.cut ? "bad" : ""}">${item.cut ? "нет связи" : "отправляет"}</span></h3>${settings(item.settings)}</div>`).join("")}</div>
+    <div class="line">${state.producers.map((item) => current.lab.steps.length ? `<div class="box"><h3>${esc(item.title || item.id)}</h3>${clientView()}</div>` : `<div class="box"><h3>${esc(item.title || item.id)}<span class="pill ${item.cut ? "bad" : ""}">${item.cut ? "нет связи" : "отправляет"}</span></h3>${settings(item.settings)}</div>`).join("")}</div>
+    ${(state.services || []).length ? `<div class="line">${state.services.map(renderService).join("")}</div>` : ""}
     ${state.topics.map((topic) => renderTopic(topic, owners, color, arrived)).join("")}
-    ${[...new Set(state.consumers.map((item) => item.group))].map((group) => `
+    <div class="groups">${[...new Set(state.consumers.map((item) => item.group))].map((group) => `
       <div class="group" style="${color(group)}"><p class="name">Группа ${esc(group)}</p><div class="line">
-        ${state.consumers.filter((item) => item.group === group).map(renderConsumer).join("")}</div></div>`).join("")}
+        ${state.consumers.filter((item) => item.group === group).map(renderConsumer).join("")}</div></div>`).join("")}</div>
     ${state.database ? renderDatabase(state.database) : ""}`;
   if (!update("world", html)) return;
   arrived.forEach((id) => current.known.add(id));
@@ -300,6 +419,23 @@ function renderWorld(state) {
     const was = scroll[tape.dataset.tape];
     tape.scrollLeft = was === undefined || was === Infinity ? tape.scrollWidth : was;
   });
+}
+
+/** What customers got back from the bot, taken from the journal of real calls and sends. */
+function clientView() {
+  const seen = current.facts.flatMap((fact) => {
+    if (fact.type === "ORDER_OK") return [[fact.text.split(":")[0], true]];
+    if (fact.type === "ORDER_LOST") return [[fact.text.split(":")[0], false]];
+    const sent = fact.type === "SENT" && fact.text.match(/· (\S+) →/);
+    return sent ? [[sent[1], true]] : [];
+  });
+  if (!seen.length) return `<p class="small muted">Принимает заказы от клиентов</p>`;
+  return `<p class="small muted">Что увидел клиент:</p>${seen.map(([order, ok]) => `<p class="small ${ok ? "ok" : "lost"}">${esc(order)}: ${ok ? "заказ принят" : "ошибка, заказ потерян"}</p>`).join("")}`;
+}
+
+function renderService(item) {
+  return `<div class="box"><h3>${esc(item.title)}<span class="pill ${item.hung ? "bad" : "good"}">${item.hung ? "завис" : "работает"}</span></h3>
+    <p class="small">${item.received.length ? `Получил: ${item.received.map(esc).join(", ")}` : "Заказов пока не было"}</p></div>`;
 }
 
 function settings(values) {
@@ -358,17 +494,23 @@ function renderDatabase(db) {
 function renderJournal(fresh) {
   const list = document.getElementById("journal");
   const stick = list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
-  const titles = Object.fromEntries([...current.state.producers, ...current.state.consumers].map((item) => [item.id, item.title || item.id]));
+  const titles = Object.fromEntries([...current.state.producers, ...current.state.consumers, ...(current.state.services || [])].map((item) => [item.id, item.title || item.id]));
   list.insertAdjacentHTML("beforeend", fresh.map((fact) => `<li class="${fact.type === "ACTION" ? "step" : ""}"><time>${(fact.atMs / 1000).toFixed(1)} с</time><span class="who">${esc(titles[fact.actor] || fact.actor)}</span><span class="text ${esc(fact.level)}">${esc(fact.text)}</span></li>`).join(""));
   if (stick) list.scrollTop = list.scrollHeight;
 }
 
+function markSolved(id) {
+  const done = solvedLabs();
+  if (!done.includes(id)) localStorage.setItem("solved-labs", JSON.stringify([...done, id]));
+}
+
+const nextLab = (id) => current.labs[current.labs.findIndex((item) => item.id === id) + 1];
+
 function renderSolved(state) {
   const box = document.getElementById("solved");
   if (!state.solved || !box.hidden) return;
-  const done = solvedLabs();
-  if (!done.includes(state.labId)) localStorage.setItem("solved-labs", JSON.stringify([...done, state.labId]));
-  const next = current.labs[current.labs.findIndex((item) => item.id === state.labId) + 1];
+  markSolved(state.labId);
+  const next = nextLab(state.labId);
   box.innerHTML = `<h2>Решено</h2><p class="prose">${esc(state.debrief.trim())}</p>
     <h3>Как ответить на собеседовании</h3><p>${esc(state.interview)}</p>
     <details><summary>Как это выглядит в коде</summary><pre>${esc(state.code.trim())}</pre></details>

@@ -51,6 +51,7 @@ public final class LabSession implements AutoCloseable {
     private final LabDatabase database = new LabDatabase();
     private final Map<String, LabProducer> producers = new LinkedHashMap<>();
     private final Map<String, LabConsumer> consumers = new LinkedHashMap<>();
+    private final Map<String, DirectService> services = new LinkedHashMap<>();
     private final List<LabFact> facts = new ArrayList<>();
     private final List<Sent> sent = new ArrayList<>();
     private final Map<String, Integer> used = new HashMap<>();
@@ -72,6 +73,9 @@ public final class LabSession implements AutoCloseable {
     private volatile long lastTouched = System.currentTimeMillis();
     private volatile String prediction;
     private volatile long lastActionAt;
+    private volatile int stepIndex;
+    private volatile String stepChoice;
+    private volatile boolean stepProved;
     private long factSequence;
     private int eventSequence;
 
@@ -85,6 +89,7 @@ public final class LabSession implements AutoCloseable {
         this.observer = new KafkaConsumer<>(Map.of("bootstrap.servers", bootstrap, "enable.auto.commit", false,
                 "auto.offset.reset", "earliest", "fetch.max.wait.ms", 50, "client.id", "lab-observer"),
                 new StringDeserializer(), new LabDeserializer(false));
+        lab.world().services().forEach(def -> services.put(def.id(), new DirectService(def)));
         lab.world().producers().forEach(def -> producers.put(def.id(), new LabProducer(this, def)));
         lab.world().consumers().forEach(def -> consumers.put(def.id(), new LabConsumer(this, def)));
     }
@@ -95,14 +100,75 @@ public final class LabSession implements AutoCloseable {
             List<NewTopic> topics = lab.world().topics().stream()
                     .map(topic -> new NewTopic(physical(topic.id()), topic.partitions(), (short) 1).configs(topic.config()))
                     .toList();
-            admin.createTopics(topics).all().get(10, TimeUnit.SECONDS);
+            if (!topics.isEmpty()) admin.createTopics(topics).all().get(10, TimeUnit.SECONDS);
             runBlocks(lab.world().setup(), Map.of());
             settle();
             ready = true;
         });
     }
 
+    /** Guided labs: records the answer and runs the experiment that belongs to it. */
+    synchronized void answer(String stepId, String value) {
+        LabDefinition.Step step = step();
+        if (step == null || !step.id().equals(stepId)) throw new IllegalStateException("Этот шаг уже пройден");
+        if (!ready || running != null) throw new IllegalStateException("Подожди, опыт ещё идёт");
+        if (stepChoice != null && (stepPassed() || !stepProved)) throw new IllegalStateException("Ответ уже дан");
+        LabDefinition.StepOption option = option(step, value);
+        stepChoice = value;
+        stepProved = false;
+        lastActionAt = elapsed();
+        fact("ACTION", "ты", step.title() + ": " + option.label());
+        String action = option.action() == null ? step.action() : option.action();
+        if (action == null || action.equals("none")) {
+            stepProved = true;
+            return;
+        }
+        LabDefinition.ActionDef experiment = lab.actions().stream().filter(item -> item.id().equals(action)).findFirst().orElseThrow();
+        used.merge(action, 1, Integer::sum);
+        submit(action, () -> {
+            runBlocks(experiment.run(), Map.of());
+            settle();
+        });
+    }
+
+    synchronized void nextStep(String stepId) {
+        LabDefinition.Step step = step();
+        if (step == null || !step.id().equals(stepId)) return;
+        if (!stepPassed()) throw new IllegalStateException("Сначала ответь и посмотри, что получится");
+        stepIndex++;
+        stepChoice = null;
+    }
+
+    LabDefinition.Step step() {
+        return stepIndex < lab.steps().size() ? lab.steps().get(stepIndex) : null;
+    }
+
+    static LabDefinition.StepOption option(LabDefinition.Step step, String value) {
+        return step.options().stream().filter(item -> item.value().equals(value)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Такого варианта нет"));
+    }
+
+    int stepIndex() {
+        return stepIndex;
+    }
+
+    String stepChoice() {
+        return stepChoice;
+    }
+
+    /** False when Kafka did not do what the explanation promises, so the text must not be shown. */
+    boolean stepProved() {
+        return stepProved;
+    }
+
+    boolean stepPassed() {
+        LabDefinition.Step step = step();
+        return step != null && stepChoice != null && running == null && stepProved
+                && (!step.retry() || step.answer().equals(stepChoice));
+    }
+
     synchronized void act(String actionId, Map<String, String> choices) {
+        if (!lab.steps().isEmpty()) throw new IllegalStateException("Эта задача проходится по шагам");
         LabDefinition.ActionDef action = lab.actions().stream().filter(item -> item.id().equals(actionId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Действия «" + actionId + "» в этой задаче нет"));
         if (running != null) throw new IllegalStateException("Предыдущее действие ещё выполняется");
@@ -141,6 +207,10 @@ public final class LabSession implements AutoCloseable {
                 if (!closed) {
                     refresh();
                     checkGoals();
+                    if (stepChoice != null) {
+                        LabDefinition.StepOption option = option(step(), stepChoice);
+                        stepProved = new Metrics(this).all(option.check().isEmpty() ? step().check() : option.check());
+                    }
                 }
                 running = null;
             }
@@ -164,6 +234,7 @@ public final class LabSession implements AutoCloseable {
     void settle() {
         long deadline = System.currentTimeMillis() + SETTLE_LIMIT_MS;
         int calm = 0;
+        long steadySince = elapsed();
         while (!closed && System.currentTimeMillis() < deadline) {
             refresh();
             checkGoals();
@@ -174,8 +245,9 @@ public final class LabSession implements AutoCloseable {
             synchronized (facts) {
                 lastFact = facts.isEmpty() ? 0 : facts.get(facts.size() - 1).atMs();
             }
-            boolean working = consumers.values().stream().anyMatch(LabConsumer::working);
-            if (assigned() && !working && elapsed() - lastFact > 3500) return;
+            // Silence counts only from the moment the groups are assembled: a slow join is silent too.
+            if (!assigned() || consumers.values().stream().anyMatch(LabConsumer::working)) steadySince = elapsed();
+            if (elapsed() - Math.max(steadySince, lastFact) > 3500) return;
             pause(200);
         }
     }
@@ -262,11 +334,13 @@ public final class LabSession implements AutoCloseable {
     }
 
     LabDefinition.Hint hint() {
+        if (!lab.steps().isEmpty()) return step() == null ? null : step().hint();
         Metrics metrics = new Metrics(this);
         return lab.hints().stream().filter(item -> metrics.all(item.when())).findFirst().orElse(null);
     }
 
     boolean solved() {
+        if (!lab.steps().isEmpty()) return stepIndex == lab.steps().size();
         return ready && running == null && achieved.size() == lab.goals().size();
     }
 
@@ -326,6 +400,14 @@ public final class LabSession implements AutoCloseable {
 
     LabConsumer consumer(String name) {
         return require(consumers.get(name), "консьюмер", name);
+    }
+
+    DirectService service(String name) {
+        return require(services.get(name), "сервис", name);
+    }
+
+    Map<String, DirectService> services() {
+        return services;
     }
 
     private static <T> T require(T value, String kind, String name) {
@@ -468,6 +550,7 @@ public final class LabSession implements AutoCloseable {
         actions.shutdownNow();
         consumers.values().parallelStream().forEach(LabConsumer::dispose);
         producers.values().parallelStream().forEach(LabProducer::dispose);
+        services.values().forEach(DirectService::dispose);
         try {
             actions.awaitTermination(5, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {

@@ -18,6 +18,7 @@ public record LabDefinition(
         String task,
         World world,
         Prediction prediction,
+        List<Step> steps,
         List<ActionDef> actions,
         List<Goal> goals,
         List<Hint> hints,
@@ -30,6 +31,7 @@ public record LabDefinition(
 ) {
     public LabDefinition {
         backlog = orEmpty(backlog);
+        steps = orEmpty(steps);
         actions = orEmpty(actions);
         goals = orEmpty(goals);
         hints = orEmpty(hints);
@@ -37,14 +39,19 @@ public record LabDefinition(
         traps = orEmpty(traps);
     }
 
-    public record World(List<TopicDef> topics, List<ProducerDef> producers, List<ConsumerDef> consumers,
+    public record World(List<ServiceDef> services, List<TopicDef> topics, List<ProducerDef> producers, List<ConsumerDef> consumers,
             boolean database, List<Map<String, Map<String, Object>>> setup) {
         public World {
+            services = orEmpty(services);
             topics = orEmpty(topics);
             producers = orEmpty(producers);
             consumers = orEmpty(consumers);
             setup = orEmpty(setup);
         }
+    }
+
+    /** A system called directly, without Kafka. */
+    public record ServiceDef(String id, String title) {
     }
 
     public record TopicDef(String id, int partitions, Map<String, String> config) {
@@ -66,6 +73,27 @@ public record LabDefinition(
             topics = orEmpty(topics);
             config = config == null ? Map.of() : Map.copyOf(config);
             behavior = behavior == null ? Map.of() : new LinkedHashMap<>(behavior);
+        }
+    }
+
+    /**
+     * One scene of a guided story: a situation, a question, an experiment and an explanation. With {@code retry}
+     * the learner continues only after the right answer; otherwise a wrong guess is fine, the experiment corrects it.
+     * {@code check} proves on the real broker that the experiment showed what {@code explain} says.
+     */
+    public record Step(String id, String title, String story, String question, List<StepOption> options, String answer,
+            boolean retry, String action, List<Map<String, Object>> check, String explain, Hint hint, List<String> show) {
+        public Step {
+            options = orEmpty(options);
+            check = orEmpty(check);
+            show = orEmpty(show);
+        }
+    }
+
+    /** {@code action} replaces the step's experiment for this answer, {@code none} skips it. */
+    public record StepOption(String value, String label, String reply, String action, List<Map<String, Object>> check) {
+        public StepOption {
+            check = orEmpty(check);
         }
     }
 

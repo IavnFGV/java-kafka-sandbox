@@ -52,10 +52,11 @@ final class LabValidator {
             require(!item.topics().isEmpty(), "консьюмер " + item.id() + " ничего не читает");
             item.topics().forEach(topic -> known("topic", topic, "консьюмер " + item.id()));
         });
+        names.put("service", ids(lab.world().services().stream().map(LabDefinition.ServiceDef::id).toList(), "сервис"));
         steps(lab.world().setup(), Map.of(), "setup");
 
         Set<String> actions = ids(lab.actions().stream().map(LabDefinition.ActionDef::id).toList(), "действие");
-        require(lab.actions().size() >= 2, "выбор из одного действия не заставляет думать");
+        require(!lab.steps().isEmpty() || lab.actions().size() >= 2, "выбор из одного действия не заставляет думать");
         lab.actions().forEach(action -> {
             require(action.why() != null && !action.why().isBlank(), "у действия " + action.id() + " нет пояснения why");
             steps(action.run(), firstChoices(action), "действие " + action.id());
@@ -68,6 +69,10 @@ final class LabValidator {
             }
         });
 
+        if (!lab.steps().isEmpty()) {
+            story(actions);
+            return;
+        }
         ids(lab.goals().stream().map(LabDefinition.Goal::id).toList(), "цель");
         require(!lab.goals().isEmpty(), "нет целей");
         lab.goals().forEach(goal -> checks(goal.check(), actions, "цель " + goal.id(), true));
@@ -84,6 +89,30 @@ final class LabValidator {
             checks(lab.prediction().after(), actions, "прогноз", true);
             require(lab.prediction().options().stream().anyMatch(option -> option.value().equals(lab.prediction().answer())),
                     "ответа на прогноз нет среди вариантов");
+        }
+    }
+
+    private void story(Set<String> actions) {
+        ids(lab.steps().stream().map(LabDefinition.Step::id).toList(), "шаг");
+        Set<String> visible = new HashSet<>(names.get("client"));
+        visible.addAll(names.get("topic"));
+        visible.addAll(names.get("service"));
+        for (LabDefinition.Step step : lab.steps()) {
+            String where = "шаг " + step.id();
+            require(step.title() != null && step.story() != null && step.question() != null && step.explain() != null,
+                    where + ": нужны title, story, question и explain");
+            require(step.hint() != null && step.hint().ask() != null && step.hint().missing() != null && step.hint().show() != null,
+                    where + ": в подсказке нужны ask, missing и show");
+            ids(step.options().stream().map(LabDefinition.StepOption::value).toList(), where + ": вариант");
+            require(step.options().stream().anyMatch(option -> option.value().equals(step.answer())), where + ": ответа нет среди вариантов");
+            step.show().forEach(name -> require(visible.contains(name), where + ": нечего показать: " + name));
+            for (LabDefinition.StepOption option : step.options()) {
+                String action = option.action() == null ? step.action() : option.action();
+                require(option.value().equals(step.answer()) || option.reply() != null, where + ": у варианта " + option.value() + " нет ответа reply");
+                if (action == null || action.equals("none")) continue;
+                require(actions.contains(action), where + ": нет действия " + action);
+                checks(option.check().isEmpty() ? step.check() : option.check(), actions, where, true);
+            }
         }
     }
 
@@ -122,7 +151,7 @@ final class LabValidator {
                     .forEach(key -> problems.add(where + ": непонятное поле " + key));
             String family = metric.contains(".") ? metric.substring(0, metric.indexOf('.')) : metric;
             if (family.equals("action")) require(actions.contains(check.text("of")), where + ": нет действия " + check.text("of"));
-            else if (Set.of("topic", "consumer", "group", "producer").contains(family)) known(family, check.text("of"), where);
+            else if (Set.of("topic", "consumer", "group", "producer", "service").contains(family)) known(family, check.text("of"), where);
             if (check.has("topic")) known("topic", check.text("topic"), where);
         }
     }

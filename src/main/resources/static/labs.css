@@ -130,6 +130,37 @@ details.q summary .t { flex: 1; font-weight: 700; }
 code { font: .86em ui-monospace, Consolas, monospace; background: #ece8de; padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: 90vw; padding: 10px 18px; background: var(--bad); color: #fff; border-radius: 8px; }
 
+/* Guided story: the current step on the left, the living system on the right. */
+.groups { display: grid; gap: 14px; }
+.story { display: grid; grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr); gap: 18px; align-items: start; }
+.story .groups { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; }
+.tell { padding: 22px 24px; }
+.tell h2 { font-size: 1.35rem; }
+.tell h2.done { color: var(--good); }
+.tell h3 { font-size: 1rem; margin: 16px 0 4px; }
+.tell p { max-width: 75ch; }
+.tell :focus { outline: 0; }
+.tell :focus-visible { outline: 3px solid var(--g0); }
+#tell:focus-visible { outline: 0; }
+.choices { margin: 18px 0 12px; padding: 0; border: 0; min-width: 0; display: grid; gap: 8px; }
+.choices legend { padding: 0; margin-bottom: 8px; font-weight: 700; }
+.choice { display: flex; gap: 10px; align-items: baseline; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+.choice:hover { border-color: var(--accent); }
+.choice:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.choices:disabled .choice { cursor: default; }
+.choices:disabled .choice:not(:has(:checked)) { color: var(--muted); }
+.ok { color: var(--good); }
+.lost { color: var(--bad); font-weight: 700; }
+.help { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.help .btn { padding: 5px 10px; font-size: .88rem; border-color: var(--line); }
+#next { margin-top: 14px; }
+.progress { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; margin: 0 0 16px; padding: 0; font-size: .86rem; color: var(--muted); }
+.progress li { display: flex; gap: 6px; align-items: center; }
+.progress span { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--muted); border-radius: 50%; font-size: .78rem; }
+.progress .past span { background: var(--good); border-color: var(--good); color: #fff; }
+.progress [aria-current] { color: var(--ink); font-weight: 700; }
+.progress [aria-current] span { background: var(--accent); border-color: var(--accent); color: #fff; }
+
 /* Wide screens: the journal and the outcome stand beside the scheme, so a lab fits without scrolling the page. */
 @media (min-width: 1700px) {
     .lab { grid-template-columns: minmax(320px, 1fr) minmax(0, 3.6fr) minmax(320px, 1fr); }
@@ -149,11 +180,19 @@ code { font: .86em ui-monospace, Consolas, monospace; background: #ece8de; paddi
     html { font-size: 112.5%; }
     body { font-size: 1rem; }
     .cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .story { grid-template-columns: 900px minmax(0, 1fr); }
     #q-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1180px) {
     .lab { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); }
     .lab > .intro { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+    .story { grid-template-columns: minmax(0, 1fr); }
+    .progress li:not([aria-current]) { font-size: 0; gap: 0; }
+    .progress { gap: 6px; }
+    .progress span { font-size: 12px; }
+    .tell { padding: 16px; }
 }
 @media (max-width: 760px) {
     main { padding: 14px; }

@@ -87,6 +87,7 @@ public class LabService {
         view.put("problem", lab.problem());
         view.put("task", lab.task());
         view.put("limits", lab.limits());
+        view.put("steps", lab.steps().stream().map(LabDefinition.Step::title).toList());
         if (lab.prediction() != null) {
             view.put("prediction", Map.of("question", lab.prediction().question(), "options", lab.prediction().options()));
         }
@@ -111,6 +112,12 @@ public class LabService {
         view.put("goals", session.lab.goals().stream().map(goal -> values("id", goal.id(), "text", goal.text(),
                 "met", session.achieved().contains(goal.id()))).toList());
         view.put("prediction", prediction(session));
+        if (!session.lab.steps().isEmpty()) {
+            view.put("stepIndex", session.stepIndex());
+            view.put("step", session.step() == null ? null : step(session, session.step()));
+            view.put("services", session.services().values().stream().map(item -> values("id", item.def.id(),
+                    "title", item.def.title(), "hung", item.hung(), "received", item.received())).toList());
+        }
         boolean solved = session.solved();
         view.put("solved", solved);
         if (solved) {
@@ -124,6 +131,15 @@ public class LabService {
     /** Three levels of help: a question, what is still missing, and the implementation. */
     public Map<String, Object> hint(LabSession session, String level) {
         LabDefinition.Hint hint = session.hint();
+        if (hint == null) throw new IllegalStateException("Задача уже пройдена");
+        if (!session.lab.steps().isEmpty()) {
+            return switch (level) {
+                case "ask" -> Map.of("text", hint.ask());
+                case "missing" -> Map.of("text", hint.missing());
+                case "show" -> Map.of("text", hint.show());
+                default -> throw new IllegalArgumentException("Такой подсказки нет");
+            };
+        }
         return switch (level) {
             case "ask" -> Map.of("text", hint.ask());
             case "missing" -> Map.of("text", hint.missing(), "unmet", session.lab.goals().stream()
@@ -140,6 +156,27 @@ public class LabService {
         action.ask().forEach(ask -> ask.options().stream()
                 .filter(option -> option.value().equals(move.with().get(ask.param()))).forEach(option -> chosen.add(option.label())));
         return action.label() + (chosen.isEmpty() ? "" : ": " + String.join(", ", chosen));
+    }
+
+    /** The right answer and the explanation are sent only after the experiment has finished. */
+    private static Map<String, Object> step(LabSession session, LabDefinition.Step step) {
+        String choice = session.stepChoice();
+        boolean finished = choice != null && session.running() == null;
+        boolean proved = finished && session.stepProved();
+        boolean correct = step.answer().equals(choice);
+        return values("id", step.id(), "title", step.title(), "story", step.story(), "question", step.question(),
+                "decision", step.retry(), "experiment", step.action() != null, "show", step.show(),
+                "options", step.options().stream().map(option -> values("value", option.value(), "label", option.label())).toList(),
+                "choice", choice, "finished", finished, "proved", proved, "passed", session.stepPassed(),
+                "tried", finished && runs(step, choice), "correct", proved ? correct : null,
+                "reply", proved ? LabSession.option(step, choice).reply() : null,
+                "explain", session.stepPassed() ? step.explain() : null);
+    }
+
+    private static boolean runs(LabDefinition.Step step, String choice) {
+        String own = LabSession.option(step, choice).action();
+        String action = own == null ? step.action() : own;
+        return action != null && !action.equals("none");
     }
 
     private Map<String, Object> prediction(LabSession session) {

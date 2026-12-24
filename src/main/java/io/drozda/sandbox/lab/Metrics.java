@@ -46,6 +46,7 @@ final class Metrics {
             Map.entry("producer.requests", "сколько запросов отправил продюсер of"),
             Map.entry("producer.batchSize", "средний размер пакета продюсера of, байт"),
             Map.entry("producer.compression", "сжатие продюсера of, процентов от исходного"),
+            Map.entry("service.received", "сколько заказов получил напрямую сервис of (можно key)"),
             Map.entry("fact.count", "сколько раз случился факт of (можно actor)"),
             Map.entry("action.used", "сколько раз использовано действие of"));
 
@@ -119,6 +120,8 @@ final class Metrics {
             case "producer.requests" -> session.producer(of).metric("request-total");
             case "producer.batchSize" -> session.producer(of).metric("batch-size-avg");
             case "producer.compression" -> Math.round(100 * session.producer(of).metric("compression-rate-avg"));
+            case "service.received" -> session.service(of).received().stream()
+                    .filter(order -> !check.has("key") || check.text("key").equals(order)).count();
             case "fact.count" -> session.factCount(of, check.text("actor"));
             case "action.used" -> session.used(of);
             default -> throw new IllegalArgumentException("Неизвестная метрика: " + check.text("metric"));
