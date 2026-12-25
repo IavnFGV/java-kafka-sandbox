@@ -13,6 +13,11 @@ public class ConsumerMemberControl {
         this.registry = registry;
     }
 
+    public void stopBoth() {
+        container(ConsumerGroupMemberA.ID).stop();
+        container(ConsumerGroupMemberB.ID).stop();
+    }
+
     public void startBoth() {
         container(ConsumerGroupMemberA.ID).start();
         container(ConsumerGroupMemberB.ID).start();

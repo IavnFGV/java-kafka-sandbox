@@ -39,8 +39,11 @@ public class SinglePartitionGroupExperiment {
         String takeoverOwner = null;
         boolean published = false;
         try {
+            // Members of a previous run would keep their assignment and never report it again.
+            memberControl.stopBoth();
             tracker.resetAssignments();
             memberControl.startBoth();
+            tracker.awaitMembers(2, Duration.ofSeconds(TIMEOUT_SECONDS));
             initialOwner = tracker.awaitSingleOwner(topic, null, Duration.ofSeconds(TIMEOUT_SECONDS));
             String idleConsumer = other(initialOwner);
 

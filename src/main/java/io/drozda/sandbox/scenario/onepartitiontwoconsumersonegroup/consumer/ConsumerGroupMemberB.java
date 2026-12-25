@@ -21,7 +21,7 @@ public class ConsumerGroupMemberB implements ConsumerSeekAware {
         this.tracker = tracker;
     }
 
-    @KafkaListener(id = ID, topics = "${app.kafka.topics.single-partition-group}",
+    @KafkaListener(id = ID, autoStartup = "false", topics = "${app.kafka.topics.single-partition-group}",
             groupId = "${app.kafka.groups.single-partition-group}")
     public void onEvent(ConsumerRecord<String, GroupWorkEvent> record) {
         tracker.received(record, LABEL);

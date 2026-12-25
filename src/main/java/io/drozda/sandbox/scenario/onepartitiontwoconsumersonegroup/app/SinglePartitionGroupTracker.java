@@ -47,6 +47,17 @@ public class SinglePartitionGroupTracker {
         assignments.put(consumerId, Set.of());
     }
 
+    /** The first member owns the partition alone until the second joins, so ownership is stable only after both report. */
+    public void awaitMembers(int count, Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (assignments.size() < count) {
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("Only " + assignments.keySet() + " joined the group");
+            }
+            sleep(100);
+        }
+    }
+
     public String awaitSingleOwner(String topic, String previousOwner, Duration timeout) {
         long deadline = System.nanoTime() + timeout.toNanos();
         while (System.nanoTime() < deadline) {
