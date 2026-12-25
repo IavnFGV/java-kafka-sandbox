@@ -110,7 +110,7 @@ async function openLab(id) {
         <section class="panel"><h2>Задача</h2><p>${esc(lab.task)}</p></section>
         <section class="panel"><h2>Цели</h2><ul class="goals" id="goals"></ul></section>
         <section class="panel" id="predict" ${lab.prediction ? "" : "hidden"}></section>
-        <details class="panel"><summary>Справка: термины Kafka</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
+        <details class="panel"><summary>Термины</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
         ${lab.limits ? `<p class="small muted">Чего здесь не видно: ${esc(lab.limits)}</p>` : ""}
       </div>
       <div class="stack view">
@@ -289,7 +289,7 @@ function openStory(lab, state) {
       <div class="stack">
         <section class="panel"><div class="status" id="status" role="status"></div><div class="world" id="world"></div></section>
         <details class="panel"><summary>Журнал: что происходило по секундам</summary><ol class="journal" id="journal"></ol></details>
-        <details class="panel"><summary>Справка: термины Kafka</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
+        <details class="panel"><summary>Термины</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
       </div>
     </div>`;
   document.getElementById("restart").addEventListener("click", route);
