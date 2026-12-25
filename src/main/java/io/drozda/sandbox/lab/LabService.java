@@ -115,6 +115,7 @@ public class LabService {
         if (!session.lab.steps().isEmpty()) {
             view.put("stepIndex", session.stepIndex());
             view.put("step", session.step() == null ? null : step(session, session.step()));
+            view.put("files", files(session));
             view.put("services", session.services().values().stream().map(item -> values("id", item.def.id(),
                     "title", item.def.title(), "hung", item.hung(), "received", item.received())).toList());
         }
@@ -171,6 +172,36 @@ public class LabService {
                 "tried", finished && runs(step, choice), "correct", proved ? correct : null,
                 "reply", proved ? LabSession.option(step, choice).reply() : null,
                 "explain", session.stepPassed() ? step.explain() : null);
+    }
+
+    /** Files grow step by step: earlier changes become plain lines, only the current step is highlighted. */
+    private static List<Map<String, Object>> files(LabSession session) {
+        Map<String, List<ConfigFile.Line>> files = new LinkedHashMap<>();
+        List<LabDefinition.Step> steps = session.lab.steps();
+        for (LabDefinition.Step past : steps.subList(0, session.stepIndex())) {
+            past.files().forEach(file -> files.put(file.name(), settled(file)));
+            past.after().forEach(file -> files.put(file.name(), settled(file)));
+        }
+        java.util.Set<String> changed = new java.util.LinkedHashSet<>();
+        LabDefinition.Step step = session.step();
+        if (step != null) {
+            List<ConfigFile> current = new ArrayList<>(step.files());
+            if (session.stepPassed()) current.addAll(step.after());
+            else if (session.stepChoice() != null && session.running() == null && session.stepProved()) {
+                current.addAll(LabSession.option(step, session.stepChoice()).files());
+            }
+            current.forEach(file -> {
+                files.put(file.name(), file.lines());
+                changed.add(file.name());
+            });
+        }
+        return files.entrySet().stream().map(file -> values("name", file.getKey(), "changed", changed.contains(file.getKey()),
+                "lines", file.getValue())).toList();
+    }
+
+    private static List<ConfigFile.Line> settled(ConfigFile file) {
+        return file.lines().stream().filter(line -> !line.change().equals("-"))
+                .map(line -> new ConfigFile.Line("=", line.text(), line.about())).toList();
     }
 
     private static boolean runs(LabDefinition.Step step, String choice) {

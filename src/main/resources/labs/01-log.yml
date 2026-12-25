@@ -11,11 +11,11 @@ world:
   services:
     - {id: mail-api, title: Почтовый сервис}
     - {id: chat, title: Чат пекарни}
-  topics: [{id: orders, partitions: 1}]
-  producers: [{id: bot, title: Бот}]
+  topics: [{id: orders, partitions: 1, config: {retention.ms: "604800000"}}]
+  producers: [{id: bot, title: Бот, config: {acks: all}}]
   consumers:
-    - {id: mail, title: Письма, group: mail, topics: [orders]}
-    - {id: kitchen, title: Экран кухни, group: kitchen, topics: [orders]}
+    - {id: mail, title: Письма, group: mail, topics: [orders], config: {auto.offset.reset: earliest}}
+    - {id: kitchen, title: Экран кухни, group: kitchen, topics: [orders], config: {auto.offset.reset: earliest}}
     - {id: analytics-copy, title: Аналитика, group: mail, topics: [orders], config: {auto.offset.reset: earliest}}
     - {id: analytics, title: Аналитика, group: analytics, topics: [orders], config: {auto.offset.reset: earliest}}
 actions:
@@ -70,6 +70,21 @@ steps:
       missing: Подумай, какое решение самое простое из тех, что уберут ручную работу.
       show: Пусть бот сам отправляет письмо.
     show: [bot, mail-api, chat]
+    files:
+      - name: bot/application.yml
+        of: bot
+        text: |
+          = chat:
+          =   url: http://chat/orders ## Сюда бот пишет каждый заказ, Оля читает его в чате
+    after:
+      - name: bot/application.yml
+        of: bot
+        text: |
+          + mail:
+          +   url: http://mail/orders ## Бот зовёт почту при каждом заказе
+          +   timeout: 2s ## Столько бот ждёт ответа почты. Клиент всё это время ждёт вместе с ним
+          = chat:
+          =   url: http://chat/orders ## Сюда бот пишет каждый заказ, Оля читает его в чате
   - id: hang
     title: Почта зависла
     story: |
@@ -112,6 +127,22 @@ steps:
       missing: Нужно решение, где бот не ждёт получателей, а прошлые заказы сохраняются.
       show: Бот записывает событие в Kafka, получатели читают его сами.
     show: [bot, mail-api, chat]
+    after:
+      - name: bot/application.yml
+        of: bot
+        text: |
+          - mail:
+          -   url: http://mail/orders ## Бот больше не зовёт почту и не зависит от неё
+          -   timeout: 2s
+          - chat:
+          -   url: http://chat/orders ## Вместо чата повар получит экран на кухне
+          + spring:
+          +   kafka:
+          +     bootstrap-servers: kafka:9092 ## Адрес Kafka. Больше боту никого знать не нужно
+          +     producer:
+          +       acks: all ## Отвечать клиенту, только когда Kafka подтвердила запись
+          + app:
+          +   topic: orders ## В какой топик писать заказы
   - id: stored
     title: Почта всё ещё лежит
     story: |
@@ -152,14 +183,34 @@ steps:
       missing: Оба сервиса должны получить оба заказа.
       show: Записи останутся. Kafka двигает закладку читателя, а не удаляет запись.
     show: [bot, orders, mail, kitchen]
+    after:
+      - name: mail/application.yml
+        of: mail
+        text: |
+          + spring:
+          +   kafka:
+          +     bootstrap-servers: kafka:9092 ## Адрес Kafka. Сервис сам приходит за заказами
+          +     consumer:
+          +       group-id: mail ## Имя группы. По нему Kafka помнит закладку писем
+          +       auto-offset-reset: earliest ## Если закладки ещё нет, читать с самых старых записей. Без этой строки видны только новые
+      - name: kitchen/application.yml
+        of: kitchen
+        text: |
+          + spring:
+          +   kafka:
+          +     bootstrap-servers: kafka:9092 ## Адрес Kafka. Сервис сам приходит за заказами
+          +     consumer:
+          +       group-id: kitchen ## Другое имя, поэтому у кухни своя закладка
+          +       auto-offset-reset: earliest ## Если закладки ещё нет, читать с самых старых записей. Без этой строки видны только новые
   - id: group
     title: Владелец просит аналитику
     story: |
       Аналитику дописали последней. Ей нужны все заказы, в том числе те, что письма уже обработали.
-      Настройки ты скопировал из сервиса писем. Осталась одна строка: group.id, имя группы. По нему Kafka решает, чья это закладка.
+      Настройки ты скопировал из сервиса писем, файлы видны под схемой. Осталась одна строка: group-id, имя группы (в Kafka оно пишется group.id).
     question: Какую строку поставишь аналитике?
     options:
-      - {value: mail, label: "group.id = mail", action: analytics-same-group, reply: "Аналитика получила ноль старых заказов. Для Kafka это ещё один экземпляр писем, а закладка писем уже стоит в конце. Хуже того, она заняла место писем: они простаивают, и новые клиенты останутся без письма. Исправь строку и сравни.", check: [{metric: consumer.running, of: analytics-copy, eq: 1}, {metric: consumer.processed, of: analytics-copy, eq: 0}, {metric: consumer.partitions, of: mail, eq: 0}]}
+      - {value: mail, label: "group.id = mail", action: analytics-same-group, reply: "Аналитика получила ноль старых заказов. Для Kafka это ещё один экземпляр писем, а закладка писем уже стоит в конце. Хуже того, она заняла место писем: они простаивают, и новые клиенты останутся без письма. Исправь строку и сравни.", check: [{metric: consumer.running, of: analytics-copy, eq: 1}, {metric: consumer.processed, of: analytics-copy, eq: 0}, {metric: consumer.partitions, of: mail, eq: 0}],
+         files: [{name: analytics/application.yml, of: analytics-copy, text: "= spring:\n=   kafka:\n=     bootstrap-servers: kafka:9092 ## Адрес Kafka. Сервис сам приходит за заказами\n=     consumer:\n+       group-id: mail ## Та же группа, что у писем: общая закладка, и она уже в конце\n=       auto-offset-reset: earliest ## Не сработает: у группы mail закладка уже есть"}]}
       - {value: analytics, label: "group.id = analytics"}
     answer: analytics
     retry: true
@@ -173,6 +224,25 @@ steps:
       missing: Одинаковый group.id значит общую закладку. Где сейчас стоит закладка писем?
       show: "Поставь group.id = analytics."
     show: [bot, orders, mail, kitchen]
+    files:
+      - name: analytics/application.yml
+        text: |
+          + spring:
+          +   kafka:
+          +     bootstrap-servers: kafka:9092 ## Адрес Kafka. Сервис сам приходит за заказами
+          +     consumer:
+          +       group-id: ??? ## Эту строку выбираешь ты
+          +       auto-offset-reset: earliest ## Если закладки ещё нет, читать с самых старых записей. Без этой строки видны только новые
+    after:
+      - name: analytics/application.yml
+        of: analytics
+        text: |
+          = spring:
+          =   kafka:
+          =     bootstrap-servers: kafka:9092 ## Адрес Kafka. Сервис сам приходит за заказами
+          =     consumer:
+          +       group-id: analytics ## Своя группа и своя закладка. Чужое чтение на неё не влияет
+          =       auto-offset-reset: earliest ## Если закладки ещё нет, читать с самых старых записей. Без этой строки видны только новые
   - id: retention
     title: Проверь себя
     story: |
@@ -193,6 +263,11 @@ steps:
       missing: В условии есть число, которое всё решает.
       show: Останется то, что моложе срока хранения, то есть семь дней.
     show: [bot, orders, mail, kitchen, analytics]
+    after:
+      - name: "Топик orders"
+        of: orders
+        text: |
+          + retention.ms: 604800000 ## Семь дней в миллисекундах. Более старые записи Kafka удаляет, даже если их никто не читал
 code: |
   // бот: записал событие и ждёт только Kafka
   kafkaTemplate.send("orders", orderId, order).get();

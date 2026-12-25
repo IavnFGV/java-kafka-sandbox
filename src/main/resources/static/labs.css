@@ -154,6 +154,18 @@ code { font: .86em ui-monospace, Consolas, monospace; background: #ece8de; paddi
 .help { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .help .btn { padding: 5px 10px; font-size: .88rem; border-color: var(--line); }
 #next { margin-top: 14px; }
+.files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 760px), 1fr)); gap: 10px 14px; margin-top: 10px; align-items: start; }
+.file { min-width: 0; }
+.file .code { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.cfg { display: grid; grid-template-columns: minmax(22.5rem, 2fr) 3fr; gap: 4px 16px; padding: 3px 10px; align-items: baseline; font-size: .86rem; }
+.cfg code { background: none; padding: 0; white-space: pre-wrap; font-size: .95em; }
+.cfg i { display: inline-block; width: 1.4em; font-style: normal; font-weight: 700; }
+.cfg > span { color: var(--muted); }
+.cfg.added { background: var(--good-soft); }
+.cfg.removed { background: var(--bad-soft); }
+.cfg.added > span, .cfg.removed > span { color: var(--ink); }
+.cfg.removed code { text-decoration: line-through; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .progress { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; margin: 0 0 16px; padding: 0; font-size: .86rem; color: var(--muted); }
 .progress li { display: flex; gap: 6px; align-items: center; }
 .progress span { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--muted); border-radius: 50%; font-size: .78rem; }
@@ -195,6 +207,9 @@ code { font: .86em ui-monospace, Consolas, monospace; background: #ece8de; paddi
     .tell { padding: 16px; }
 }
 @media (max-width: 760px) {
+    .cfg { grid-template-columns: minmax(0, 1fr); }
+    .cfg > span:empty { display: none; }
+    .cfg > span { padding-left: 1.4em; }
     main { padding: 14px; }
     .top { padding: 10px 14px; }
     .lab { grid-template-columns: minmax(0, 1fr); }

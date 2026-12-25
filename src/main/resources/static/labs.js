@@ -288,6 +288,7 @@ function openStory(lab, state) {
       <section class="panel tell"><div id="tell" tabindex="-1"></div><div id="outcome" aria-live="polite"></div><div id="hint" aria-live="polite"></div></section>
       <div class="stack">
         <section class="panel"><div class="status" id="status" role="status"></div><div class="world" id="world"></div></section>
+        <section class="panel" id="files" hidden></section>
         <details class="panel"><summary>Журнал: что происходило по секундам</summary><ol class="journal" id="journal"></ol></details>
         <details class="panel"><summary>Термины</summary><dl class="glossary">${GLOSSARY.map(([word, about]) => `<dt>${word}</dt><dd>${about}</dd>`).join("")}</dl></details>
       </div>
@@ -309,9 +310,22 @@ function renderStory(state, fresh) {
   const shown = (list) => list.filter((item) => current.show.includes(item.id));
   renderWorld({ ...state, producers: shown(state.producers), topics: shown(state.topics), services: shown(state.services),
     consumers: state.consumers.filter((item) => current.show.includes(item.id) && !hasTwin(state, item) || item.status !== "STOPPED") });
+  renderFiles(state.files);
   if (fresh.length) renderJournal(fresh);
   if (step) renderStep(state, step);
   else renderEnding(state);
+}
+
+const CHANGES = { "+": ["added", "добавлено: "], "-": ["removed", "убрано: "], "=": ["", ""] };
+
+function renderFiles(files) {
+  const panel = document.getElementById("files");
+  panel.hidden = !files.length;
+  const html = `<h2>Файлы настроек</h2><p class="small muted">Зелёное добавлено на этом шаге, красное убрано. Справа: на что строка влияет.</p>
+    <div class="files">${[...files].sort((a, b) => b.changed - a.changed).map((file) => `<details class="file" data-file="${esc(file.name)}" ${file.changed ? "open" : ""}>
+      <summary><b>${esc(file.name)}</b>${file.changed ? ` <span class="pill good">изменился</span>` : ""}</summary>
+      <div class="code">${file.lines.map((line) => { const [tone, spoken] = CHANGES[line.change]; return `<div class="cfg ${tone}"><code><i aria-hidden="true">${line.change === "=" ? " " : line.change === "-" ? "−" : "+"}</i><span class="sr">${spoken}</span>${esc(line.text)}</code><span>${esc(line.about)}</span></div>`; }).join("")}</div></details>`).join("")}</div>`;
+  update("files", html);
 }
 
 const hasTwin = (state, item) => state.consumers.some((other) => other !== item && other.title === item.title && other.status !== "STOPPED");

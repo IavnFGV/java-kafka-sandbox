@@ -106,13 +106,37 @@ final class LabValidator {
             ids(step.options().stream().map(LabDefinition.StepOption::value).toList(), where + ": вариант");
             require(step.options().stream().anyMatch(option -> option.value().equals(step.answer())), where + ": ответа нет среди вариантов");
             step.show().forEach(name -> require(visible.contains(name), where + ": нечего показать: " + name));
+            files(step.files(), where);
+            files(step.after(), where);
             for (LabDefinition.StepOption option : step.options()) {
+                files(option.files(), where);
                 String action = option.action() == null ? step.action() : option.action();
                 require(option.value().equals(step.answer()) || option.reply() != null, where + ": у варианта " + option.value() + " нет ответа reply");
                 if (action == null || action.equals("none")) continue;
                 require(actions.contains(action), where + ": нет действия " + action);
                 checks(option.check().isEmpty() ? step.check() : option.check(), actions, where, true);
             }
+        }
+    }
+
+    /** A settings file must not promise what the running client does not have. */
+    private void files(List<ConfigFile> files, String where) {
+        for (ConfigFile file : files) {
+            String place = where + ", файл " + file.name();
+            if (file.name() == null || file.text() == null || file.text().lines().anyMatch(line -> !line.matches("[=+-] .*"))) {
+                problems.add(place + ": каждая строка начинается с «= », «+ » или «- »");
+                continue;
+            }
+            if (file.of() == null) continue;
+            Map<String, Object> real = new LinkedHashMap<>();
+            lab.world().producers().stream().filter(item -> item.id().equals(file.of())).forEach(item -> real.putAll(item.config()));
+            lab.world().topics().stream().filter(item -> item.id().equals(file.of())).forEach(item -> real.putAll(item.config()));
+            lab.world().consumers().stream().filter(item -> item.id().equals(file.of())).forEach(item -> {
+                real.putAll(item.config());
+                real.put("group.id", item.group());
+            });
+            file.kafkaSettings().forEach((name, value) -> require(value.equals(String.valueOf(real.get(name))),
+                    place + ": " + name + " = " + value + ", а на деле " + real.get(name)));
         }
     }
 

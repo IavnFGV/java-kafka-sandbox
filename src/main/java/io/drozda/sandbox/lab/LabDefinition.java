@@ -79,11 +79,15 @@ public record LabDefinition(
     /**
      * One scene of a guided story: a situation, a question, an experiment and an explanation. With {@code retry}
      * the learner continues only after the right answer; otherwise a wrong guess is fine, the experiment corrects it.
+     * {@code files} are settings shown with the question, {@code after} appear once the step is passed.
      * {@code check} proves on the real broker that the experiment showed what {@code explain} says.
      */
     public record Step(String id, String title, String story, String question, List<StepOption> options, String answer,
-            boolean retry, String action, List<Map<String, Object>> check, String explain, Hint hint, List<String> show) {
+            boolean retry, String action, List<Map<String, Object>> check, String explain, Hint hint, List<String> show,
+            List<ConfigFile> files, List<ConfigFile> after) {
         public Step {
+            files = orEmpty(files);
+            after = orEmpty(after);
             options = orEmpty(options);
             check = orEmpty(check);
             show = orEmpty(show);
@@ -91,8 +95,10 @@ public record LabDefinition(
     }
 
     /** {@code action} replaces the step's experiment for this answer, {@code none} skips it. */
-    public record StepOption(String value, String label, String reply, String action, List<Map<String, Object>> check) {
+    public record StepOption(String value, String label, String reply, String action, List<Map<String, Object>> check,
+            List<ConfigFile> files) {
         public StepOption {
+            files = orEmpty(files);
             check = orEmpty(check);
         }
     }
